@@ -262,3 +262,9 @@ The default is one step. With parallel 2 or higher, each invocation handles one 
 `budget [DAILY_CENTS RESERVE_CENTS|off]`
 
 Opt in with swarm budget 100 10 for a daily USD 1 reservation budget and 10 cents per attempt. Requires Pi JSON mode. The larger of the reservation and rounded Pi-reported cost counts, including reservations for failed calls. Unknown usage stays unknown. Actual charges can exceed reservations and Pi prices may be stale or zero. Set provider-side caps for strict spending control. The separate cloud dispatch limit still applies.
+
+### issue
+
+`issue REPO NUMBER FILE ...`
+
+Use the authenticated gh CLI to import one open issue per commit from the local origin. Selected committed files and issue text enter the explorer context. Inspect issue contents for secrets first. No remote writes or automatic implementation.

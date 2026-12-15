@@ -88,3 +88,12 @@ with tempfile.TemporaryDirectory() as home:
     assert tuple(s.db.execute('select tokens,cents from spend').fetchone())==(50,12)
     bp.unlink()
 
+
+    item=dict(title='Chart',body='Issue details',state='open',number=3,html_url='https://github.com/alx/sample/issues/3')
+    def fixture_git(repo,*args):
+        return {'rev-parse':str(repo) if args[1]=='--show-toplevel' else 'sha','remote':'git@github.com:alx/sample.git','ls-tree':'100644','cat-file':'3','show':'abc'}[args[0]]
+    with patch.object(s,'git',side_effect=fixture_git),patch.object(s.sp,'run',return_value=subprocess.CompletedProcess([],0,json.dumps(item))):
+        s.issue([home,'3','sample.py'])
+        reject(lambda:s.issue([home,'3','sample.py']))
+        assert s.db.execute('select state from jobs order by id desc').fetchone()[0]=='exploring'
+
