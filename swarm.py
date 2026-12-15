@@ -57,7 +57,8 @@ def mark_active(role):
         return
     fd.seek(0)
     fd.truncate()
-    json.dump(dict(state='busy',role=role,pid=os.getpid(),started=time.time(),job=active_job),fd)
+    json.dump(dict(state='busy',role=role,pid=os.getpid(),started=time.time(),job=active_job,
+                   backend=globals().get('live_backend')),fd)
     fd.flush()
 def routes(role):
     path = D/'routes.json'
@@ -330,6 +331,8 @@ def ask(prompt, role='developer'):
             continue
         started = time.monotonic()
         try:
+            globals()['live_backend']=describe(spec)
+            mark_active(role)
             with endpoint_slot(spec):
                 answer = backend(spec, prompt, role)
             if role == 'probe':
@@ -1163,6 +1166,19 @@ def service_state(unit):
         return 'unknown'
 
 
+def parallel_status(children):
+    slots=[]
+    for index in range(4):
+        try:
+            row=json.loads((D/f'parallel-{index}.json').read_text())
+            if str(row['pid']) in children:
+                slots.append(dict(slot=index+1,job=row.get('job'),role=row.get('role'),
+                                  backend=row.get('backend'),elapsed_s=int(time.time()-row['started'])))
+        except (OSError,ValueError,TypeError,KeyError):
+            continue
+    return slots
+
+
 def worker_status():
     with (D/'worker.lock').open('a+') as f:
         try:
@@ -1179,6 +1195,8 @@ def worker_status():
                     children=(path/'task'/path.name/'children').read_text().split()
                 status['children']=[{'pid':int(pid),'name':(Path('/proc')/pid/'comm').read_text().strip()}
                                     for pid in children if (Path('/proc')/pid/'comm').exists()]
+                if status.get('role')=='parallel':
+                    status['slots']=parallel_status(children)
                 return status
             except (OSError,KeyError,ValueError):
                 return {'state':'busy'}
@@ -1571,7 +1589,7 @@ WEB_HTML=WEB_STYLE+"""<header><h1>Swarm <b>/</b> Operations</h1><small id="clock
 <nav>{% for key,name in [('overview','Overview'),('process','Processes'),('jobs','Jobs'),('new','New task'),('deploy', 'Deployments'),('live', 'Backends'),('routing', 'Routing'),('automation', 'Automation'),('stats', 'Performance'),('compare', 'Compare'),('diagnostics','Diagnostics')] %}<a href="#{{key}}">{{name}}</a>{% endfor %}</nav>
 <div id="warning"></div>
 <section id="overview"><div id="cards" class="row"></div><h2>Queue</h2><div id="counts" class="row"></div><h2>Services</h2><pre id="services"></pre></section>
-<section hidden id="process"><h2>Active worker and child processes</h2><pre id="active"></pre><h2>Deferred jobs</h2><div class="scroll" id="wait"></div><h2>Recent activity · UTC</h2><div class="scroll" id="events"></div></section>
+<section hidden id="process"><h2>Active worker and child processes</h2><div id="slots"></div><pre id="active"></pre><h2>Deferred jobs</h2><div class="scroll" id="wait"></div><h2>Recent activity · UTC</h2><div class="scroll" id="events"></div></section>
 <section hidden id="jobs">{% if added %}<b>Queued job #{{added}}</b>{% endif %}<h2>Latest 100 jobs</h2><div id="list" class="scroll"></div><pre id="detail">Select a job ID to read its plan, report or diff.</pre>
 <form id="decide" hidden method="post" action="/decision">
 <input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="job"><input type="hidden" name="key">
@@ -1656,6 +1674,7 @@ async function refresh(){
   cards('cards',{'Worker':i.worker,'Load · 1m':i.load[0].toFixed(2),'RAM free · MiB':i.available_mib,'Disk free · GiB':i.free_gib});
   cards('counts',i.queue);
   el('services').textContent='Task timer   '+i.task_timer+'\\nAuto-update  '+i.update_timer+'\\nCloud calls  '+i.cloud_attempts_today+' today';
+  table('slots',c.slots||[],['slot','job','role','backend','elapsed_s']);
   el('active').textContent=JSON.stringify(c,null,2);
   table('wait',delays,['job','attempts','due']);table('events',events,['at','job','role','backend','outcome','duration_ms']);
   table('list',jobs,['id','state','project','task','base']);
@@ -1835,6 +1854,8 @@ def parallel_jobs(rows):
             try:
                 globals()['slot_index']=index
                 globals()['held_lock']=globals().pop('fd')
+                globals()['fd']=(D/f'parallel-{index}.json').open('w+')
+                mark_active('starting')
                 db=sqlite3.connect('queue.sqlite',timeout=15)
                 db.row_factory=sqlite3.Row
                 process_job(row)

@@ -144,3 +144,7 @@ with tempfile.TemporaryDirectory() as home:
     reject(lambda:s.check_window('x'*5633,8192))
     reject(lambda:s.check_window('é'*3000,8192))
     s.check_window('a'*46000,500224)
+
+    (s.D/'parallel-0.json').write_text(json.dumps(dict(pid=99,job=13,role='planner',started=s.time.time())))
+    assert s.parallel_status(['99'])[0]['job']==13
+    assert not s.parallel_status(['98'])
