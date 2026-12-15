@@ -69,6 +69,11 @@ with tempfile.TemporaryDirectory() as h:
         s.db.executemany("insert into events(role,backend,outcome,duration_ms) values('planner','demo',?,?)",[('response',10),('TimeoutError',100)])
     stat=client.get('/performance').json[0]
     assert stat['p95_ms']==100 and stat['success_pct']==50 and stat['avg_ms']==55
+    assert client.post('/deployment').status_code==403
+    assert client.post('/deployment',data=dict(csrf=csrf,action='rollback')).status_code==400
+    with patch.object(s.sp,'run') as command:
+        assert client.post('/deployment',data=dict(csrf=csrf,action='rollback',confirm='ROLLBACK')).status_code==303
+        assert command.call_args.args[0]==[str(work/'swarm'),'update','rollback']
     s.lock()
     s.mark_active('qa')
     status=client.get('/status').json

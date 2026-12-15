@@ -129,3 +129,18 @@ esac
     assert cli('adaptive','off').returncode==0
     assert cli('workers').stdout.startswith('badgpu/broken')
     assert 'disk free' in cli('health').stdout
+
+    assert cli('nodes','register','lab',backends['ok']['url'],'absent').returncode!=0
+    before=json.loads(path.read_text())['default']
+    assert cli('nodes','register','lab',backends['ok']['url'],'ok').returncode==0
+    assert json.loads(path.read_text())['default']==before
+    assert '"alias": "lab"' in cli('nodes','status').stdout
+    assert cli('parallel','2').returncode==0
+    assert cli('fallback','order','planner','lab').returncode==0
+    other=Path(tmp)/'another'
+    subprocess.run(['git','clone','-q',repo,other],check=True)
+    assert cli('add',str(other),'second repo','a.txt').returncode==0
+    os.environ['MOCK_REPLY']=json.dumps(dict(path='a.txt',evidence='old',diagnosis='Missing docs',changes=['Add comments'],tests=['Check output']))
+    result=cli('run')
+    assert result.returncode==0,result
+    assert db.execute("select count(*) from jobs where state='awaiting-approval'").fetchone()[0]==2

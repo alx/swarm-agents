@@ -36,3 +36,97 @@ with tempfile.TemporaryDirectory() as home:
     with patch.object(s,'ask',return_value=json.dumps([sub,dict(sub,role='explorer')])):
         s.split_job(job)
     assert [r[0] for r in s.db.execute('select state from jobs order by id')]==['delegated','queued','exploring']
+
+    auth=Path(home)/'.pi/agent/auth.json'
+    auth.parent.mkdir(parents=True,exist_ok=True)
+    auth.write_text(json.dumps({'demo':{'type':'api_key','key':'!bad'}}))
+    reject(lambda:s.pi_auth('demo'))
+    auth.write_text(json.dumps({'demo':{'type':'api_key','key':'fixture'},'other':{}}))
+    def fake_pi(*args,**kw):
+        if '--list-models' in args[0]: return subprocess.CompletedProcess([],0,'demo model 128k')
+        assert list(json.loads((Path(kw['env']['PI_CODING_AGENT_DIR'])/'auth.json').read_text()))==['demo']
+        return subprocess.CompletedProcess([],0,'READY')
+    with patch.object(s.sp,'run',side_effect=fake_pi):
+        assert ('demo','model') in s.pi_catalog()
+        assert s.native_pi(dict(provider='demo',model='model'),'ping','probe')=='READY'
+
+
+    route=dict(provider='example',model='test')
+    for _ in range(2): s.record('planner','TimeoutError',s.describe(route),s.time.monotonic())
+    assert s.cooling(route)
+    s.record('probe','response',s.describe(route),s.time.monotonic())
+    assert not s.cooling(route)
+
+
+    root=s.D/'fakeproc'
+    (root/'pressure').mkdir(parents=True)
+    (root/'meminfo').write_text('MemAvailable: 1000 kB')
+    (root/'pressure/cpu').write_text('some avg10=1 avg60=36.0')
+    (root/'pressure/memory').write_text('full avg10=1 avg60=8.0')
+    assert set(s.pressure_reasons(root))>={'cpu','memory','ram'}
+
+
+    (s.D/'specialist-reviewer').write_text('Check accessibility')
+    assert 'accessibility' in s.specialize('reviewer','task')
+    assert s.specialize('developer','task')=='task'
+    reject(lambda:s.specialist(['../invalid']))
+
+
+    assert len(s.distinct_jobs([{'repo':'a'},{'repo':'a'},{'repo':'b'}],2))==2
+    reject(lambda:s.parallel(['6']))
+    with s.endpoint_slot({'host':'fami-1'}):
+        with s.endpoint_slot({'host':'uncanny'}): pass
+
+
+    bp=s.D/'budget.json'
+    bp.write_text('[10,6]')
+    command=[]
+    rid=s.reserve_cloud(route,command)
+    reject(lambda:s.reserve_cloud(route,[]))
+    msg=dict(role='assistant',content=[dict(type='text',text='READY')],usage=dict(totalTokens=50,cost=dict(total=.12)))
+    assert s.metered_answer(json.dumps(dict(type='message_end',message=msg)),rid)=='READY'
+    assert tuple(s.db.execute('select tokens,cents from spend').fetchone())==(50,12)
+    bp.unlink()
+
+
+    item=dict(title='Chart',body='Issue details',state='open',number=3,html_url='https://github.com/alx/sample/issues/3')
+    def fixture_git(repo,*args):
+        return {'rev-parse':str(repo) if args[1]=='--show-toplevel' else 'sha','remote':'git@github.com:alx/sample.git','ls-tree':'100644','cat-file':'3','show':'abc'}[args[0]]
+    with patch.object(s,'git',side_effect=fixture_git),patch.object(s.sp,'run',return_value=subprocess.CompletedProcess([],0,json.dumps(item))):
+        s.issue([home,'3','sample.py'])
+        reject(lambda:s.issue([home,'3','sample.py']))
+        assert s.db.execute('select state from jobs order by id desc').fetchone()[0]=='exploring'
+
+
+    with patch.object(s,'lock'),patch.object(s,'git',side_effect=fixture_git):
+        s.campaign(['create','weekly-check','Inspect charts',home,'sample.py'])
+        s.campaign(['pause','weekly-check'])
+        s.enqueue_audits()
+        assert s.db.execute('select last_job from audits').fetchone()[0] is None
+        s.campaign(['resume','weekly-check'])
+        s.enqueue_audits()
+        assert s.db.execute('select last_job from audits').fetchone()[0]
+        s.campaign(['remove','weekly-check'])
+        assert not s.db.execute('select * from audits').fetchall()
+
+
+    s.record('developer','response','primary/vendor/model',job=8)
+    reject(lambda:s.independent_choices(8,[dict(model='vendor/model')]))
+    reject(lambda:s.independent_choices(99,[dict(model='other')]))
+    assert s.independent_choices(8,[dict(model='other')])==[dict(model='other')]
+
+
+    cfg={'backends':{'a':{},'b':{},'c':{'cloud':True}}}
+    assert s.calibration_order(['a','c','b'],cfg,{'b':.5})==['b','c','a']
+    reject(lambda:s.calibrate(['planner','--cloud']))
+
+
+    with patch.object(s,'routes',return_value=[route]),patch.object(s,'backend',return_value='available'):
+        s.ping_nodes()
+        assert s.node_status()[0]['state']=='listed'
+    with patch.object(s,'routes',return_value=[route]),patch.object(s,'backend',side_effect=ValueError()):
+        s.ping_nodes()
+        assert s.node_status()[0]['state']=='offline'
+    with s.db: s.db.execute('update heartbeats set checked=0')
+    assert s.node_status()[0]['state']=='stale'
+

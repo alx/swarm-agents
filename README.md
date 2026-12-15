@@ -226,3 +226,89 @@ swarm stats and Performance summarize the latest 2,000 timed attempts by role an
 Use swarm compare "How do the charts load data?" ~/project-a ~/project-b or the Compare tab. The explorer receives matching committed text from two to four trusted projects together. Check the explorer route before combining private code. Reports require exact citations from each project and include pinned revisions. No edits are scheduled.
 
 After deployment refresh the separately trusted update.py manually and restart lamai-swarm-web.service. On an already installed worker, merge mode rechecks an apparently open PR via gh to handle stale public status after a merge.
+
+### providers
+
+`providers discover | models PROVIDER | import ALIAS PROVIDER MODEL`
+
+Discovery lists Pi catalog entries, without validating access. Import creates an unused cloud alias. For built-in providers such as DeepInfra, only the selected API key record enters a temporary private agent directory. Extension-only providers, OAuth refresh and shell credentials are unsupported. Set a cloud limit before assigning the alias with fallback order. Use only nonsecret committed context.
+
+### circuits
+
+`circuits [ROLE]`
+
+Two consecutive failed timed attempts within 90 seconds suppress the provider/model across roles. Explicit probes and benchmarks bypass the cooldown. If all routes are cooling down the existing queue retry policy applies.
+
+### pressure
+
+`pressure [on|off]`
+
+Enable to defer swarm run, including manual steps, below 2 GiB available memory or 10 GiB disk, at CPU some PSI ≥35% or memory full PSI ≥5% over 60s, or if metrics are missing. The next invocation rechecks automatically. Disabled initially.
+
+### specialist
+
+`specialist ROLE [set "instructions"|reset]`
+
+Profiles apply to planner, developer, explorer, reviewer and repair. Use swarm fallback order ROLE ALIAS ... to pair instructions with preferred models. Skills do not grant new execution permissions.
+
+### parallel
+
+`parallel [1..4]`
+
+The default is one step. With parallel 2 or higher, each invocation handles one job per distinct repository from the first 100 eligible rows. Local calls serialize per configured host string. All cloud calls share one slot. Configure distinct role orders for separate GPUs. Use consistent host names. Parallel mode is Linux CLI only.
+
+### budget
+
+`budget [DAILY_CENTS RESERVE_CENTS|off]`
+
+Opt in with swarm budget 100 10 for a daily USD 1 reservation budget and 10 cents per attempt. Requires Pi JSON mode. The larger of the reservation and rounded Pi-reported cost counts, including reservations for failed calls. Unknown usage stays unknown. Actual charges can exceed reservations and Pi prices may be stale or zero. Set provider-side caps for strict spending control. The separate cloud dispatch limit still applies.
+
+### issue
+
+`issue REPO NUMBER FILE ...`
+
+Use the authenticated gh CLI to import one open issue per commit from the local origin. Selected committed files and issue text enter the explorer context. Inspect issue contents for secrets first. No remote writes or automatic implementation.
+
+Deployments accepts typed UPDATE to trigger the managed service with its existing merge policy, or ROLLBACK to invoke the trusted helper. Rollback disables the update timer and restores worker code only. Check the user journal and restart the web service after a change.
+
+### campaign
+
+`campaign [create NAME "task" REPO FILE [REPO FILE ...] | pause|resume|remove NAME]`
+
+Group up to eight repository and committed file pairs under one daily maintenance question. Each repository produces a separate read-only report via the existing audit scheduler. Pause and remove affect future schedules only. Enable scheduled runs separately.
+
+### independent
+
+`independent [on|off]`
+
+When enabled, review and verify require an eligible reviewer whose model ID differs from every recorded developer or repair response on the job. Unknown authorship blocks review. Different aliases for the same underlying weights cannot be detected. Configure the reviewer order first. Existing human approval requirements remain.
+
+### calibrate
+
+`calibrate ROLE [--apply]`
+
+Run a local synthetic JSON reproduction test per configured role alias. The fastest correct local response wins the earliest local slot. Failed models remain fallbacks. Cloud aliases stay fixed and are never benchmarked here. Use --apply to save the resulting role order. This measures formatting and latency only. Disable adaptive routing if you want fixed rankings.
+
+### nodes
+
+`nodes [register NAME BASE_URL MODEL | ping | watch | status]`
+
+Register a trusted local OpenAI-compatible base URL after verifying the model ID. Registration leaves routing unchanged. Run swarm nodes watch in a persistent Herdr session to poll local model listings every 60 seconds. A heartbeat becomes stale after 150 seconds. No inference or cloud calls. The Backends tab displays these samples separately from its own on-demand listing checks. Use fallback remove NAME to unregister.
+
+### Bring up fami-1
+
+Only use this unauthenticated listener on a trusted tailnet with TCP 8082 restricted to authorized clients. The launcher checks the expected Tailscale address and local model path. It runs in the foreground. Stop with Ctrl+C. GPU fit and the local llama-server build need verification.
+
+On fami-1 from this checkout run `bash fami-start.sh --start`. Then on lamai270 run:
+
+```bash
+swarm nodes register fami http://100.116.97.99:8082/v1 ornith-9b
+swarm fallback order probe fami
+swarm probe
+swarm fallback order probe primary fami
+# Only after a successful probe
+swarm fallback order explorer fami primary
+swarm nodes watch
+```
+
+Use small selected files within the 8192-token context. The default role order remains unchanged. Keep one concurrent job until both machines have been tested.
