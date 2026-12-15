@@ -306,6 +306,9 @@ def ask(prompt, role='developer'):
     safe(prompt)
     mark_active(role)
     for spec in ranked(role):
+        if role!='probe' and cooling(spec):
+            record(role,'cooldown',describe(spec))
+            continue
         started = time.monotonic()
         try:
             answer = backend(spec, prompt, role)
@@ -1655,6 +1658,18 @@ def providers(args):
         elif args[1]==name: print(*models,sep='\n')
 
 
+def cooling(spec):
+    rows=db.execute("select outcome from events where backend=? and duration_ms is not null "
+                    "and at>=datetime('now','-90 seconds') order by id desc limit 2",
+                    (describe(spec),)).fetchall()
+    return len(rows)==2 and all(r[0] not in ('ready','response','pass') for r in rows)
+
+
+def circuits(args):
+    for spec in routes(args[0] if args else 'developer'):
+        print(describe(spec),'cooling down' if cooling(spec) else 'eligible')
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -1671,6 +1686,7 @@ def main(args):
     if cmd=='research': return research(a)
     if cmd=='benchmark': return benchmark(a)
     if cmd=='providers': return providers(a)
+    if cmd=='circuits': return circuits(a)
     if cmd=='health': return health()
     if cmd=='adaptive': return adaptive(a)
     if cmd=='cloud': return cloud_command(a)
@@ -1792,6 +1808,7 @@ def main(args):
     print('update [check|apply|enable|disable|status|rollback] [--pr NUMBER] [--merge] (requires Actions for candidates)')
     print('discover REPO "task" | add/explore REPO "task" --auto')
     print('providers discover | models PROVIDER | import ALIAS PROVIDER MODEL')
+    print('circuits [ROLE]')
     print('automation status|pause|resume')
     print('web enable|allow REPO|status|token|disable')
     print('learn ID accept|reject "practice"')

@@ -50,3 +50,10 @@ with tempfile.TemporaryDirectory() as home:
         assert ('demo','model') in s.pi_catalog()
         assert s.native_pi(dict(provider='demo',model='model'),'ping','probe')=='READY'
 
+
+    route=dict(provider='example',model='test')
+    for _ in range(2): s.record('planner','TimeoutError',s.describe(route),s.time.monotonic())
+    assert s.cooling(route)
+    s.record('probe','response',s.describe(route),s.time.monotonic())
+    assert not s.cooling(route)
+

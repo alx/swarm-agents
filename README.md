@@ -232,3 +232,9 @@ After deployment refresh the separately trusted update.py manually and restart l
 `providers discover | models PROVIDER | import ALIAS PROVIDER MODEL`
 
 Discovery lists Pi catalog entries, without validating access. Import creates an unused cloud alias. For built-in providers such as DeepInfra, only the selected API key record enters a temporary private agent directory. Extension-only providers, OAuth refresh and shell credentials are unsupported. Set a cloud limit before assigning the alias with fallback order. Use only nonsecret committed context.
+
+### circuits
+
+`circuits [ROLE]`
+
+Two consecutive failed timed attempts within 90 seconds suppress the provider/model across roles. Explicit probes and benchmarks bypass the cooldown. If all routes are cooling down the existing queue retry policy applies.
