@@ -57,3 +57,40 @@ with tempfile.TemporaryDirectory() as h:
             server.terminate()
             server.wait(timeout=10)
     print('Flask tests passed')
+
+# Model the installer boundary without requiring PyPI access in this test.
+from unittest.mock import patch
+def bootstrap(uv, pip, seed, imports=True):
+    calls=[]
+    def run(argv,**kwargs):
+        nonlocal pip
+        calls.append(argv)
+        ok=True
+        if '--version' in argv:
+            ok=pip
+        elif 'ensurepip' in argv:
+            pip=ok=seed
+        elif 'import flask, waitress' in argv:
+            ok=imports
+        return subprocess.CompletedProcess(argv,0 if ok else 1)
+    with patch.object(s.shutil,'which',return_value=uv), patch.object(s.sp,'run',side_effect=run):
+        s.prepare_web_env()
+    return calls
+
+with tempfile.TemporaryDirectory() as h:
+    s.WEB_PY=Path(h)/'web-env/bin/python'
+    s.WEB_PY.parent.mkdir(parents=True)
+    s.WEB_PY.touch()
+    calls=bootstrap('/bin/uv',False,False)
+    assert any(c[0]=='uv' and c[c.index('--python')+1]==str(s.WEB_PY) for c in calls)
+    assert not any('venv' in c for c in calls)
+    assert any('ensurepip' in c for c in bootstrap(None,False,True))
+    assert any('install' in c and c[0]==str(s.WEB_PY) for c in bootstrap(None,True,False))
+    for options in [(None,False,False),(None,True,False,False)]:
+        try:
+            bootstrap(*options)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError('Expected dependency failure')
+    print('Web environment checks passed')
