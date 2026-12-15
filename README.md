@@ -103,3 +103,7 @@ Replace sample values with your OpenAI-compatible base URLs and exact model IDs.
 ### Outages
 
 If every route fails during a queued step, the command exits nonzero and keeps the original approval state. Future worker runs skip the job for 2, 5 and 15 minutes respectively. The fourth failure pauses it. Use `swarm retry ID` to reset the delay, or let the timer poll. Malformed plans, QA, interactive reviews and publication are never rescheduled by this policy. Timeouts may already have consumed provider capacity or incurred charges.
+
+## Cloud allowance
+
+Use `swarm cloud 0` to skip routes marked cloud, `swarm cloud 10` for ten cloud dispatches per UTC day across all jobs and probes, `swarm cloud` to inspect usage, and `swarm cloud unlimited` to remove the cap. No cloud backend is enabled by default. Once explicitly registered, cloud routes are uncapped unless you set a limit. Mark all paid endpoints as cloud. Each Pi invocation counts even if it fails. Internal provider retries, tokens and dollar charges are not observable here. This setting does not affect interactive Pi sessions or routes configured as local.
