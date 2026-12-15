@@ -64,3 +64,24 @@ esac
     assert cli('fallback','add','bad','http://key@example.org','remote').returncode!=0
     assert cli('fallback','order','reviewer','unknown').returncode!=0
     assert before==path.read_text()
+    import sqlite3
+    repo=Path(tmp)/'repo'
+    subprocess.run(['git','init','-q',repo],check=True)
+    (repo/'a.txt').write_text('old')
+    subprocess.run(['git','add','.'],cwd=repo,check=True)
+    subprocess.run(['git','-c','user.name=Test','-c','user.email=test@example.com','commit','-qm','base'],cwd=repo,check=True)
+    assert cli('fallback','order','default','primary').returncode==0
+    for task in ('one','two'):
+        assert cli('add',str(repo),task,'a.txt').returncode==0
+    assert 'Job 1 deferred' in cli('run').stderr
+    assert 'Job 2 deferred' in cli('run').stderr
+    assert 'Queue idle' in cli('run').stdout
+    assert 'retry 1/3' in cli('dashboard').stdout
+    db=sqlite3.connect(d/'queue.sqlite')
+    for count in range(3):
+        with db:
+            db.execute('update delays set due=0 where job=1')
+        assert cli('run').returncode!=0
+    assert '1 paused-queued' in cli('list').stdout
+    assert cli('retry','2').returncode==0
+    assert not db.execute('select * from delays').fetchall()
