@@ -166,3 +166,12 @@ with tempfile.TemporaryDirectory() as home:
     with s.endpoint_slot(x):
         with s.endpoint_slot(x,False) as available: assert not available
     del s.slot_index
+
+    with patch.object(s,'pi_catalog',return_value={('deepinfra','demo')}),patch.object(s,'pi_auth'):
+        reject(lambda:s.deepinfra_checks('planner','demo'))
+        (s.D/'cloud-limit').write_text('20')
+        (s.D/'budget.json').write_text('[50,5]')
+        s.deepinfra_checks('planner','demo')
+        reject(lambda:s.deepinfra_checks('probe','demo'))
+        (s.D/'budget.json').unlink()
+

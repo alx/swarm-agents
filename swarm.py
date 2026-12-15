@@ -970,7 +970,16 @@ def manage_routes(args,already_locked=False):
         print(json.dumps({key:config[key] for key in ('default','roles')},indent=2))
         return
     action, *rest = args
-    if action=='native':
+    if action=='deepinfra':
+        role,model=rest
+        alias='deepinfra-fallback'
+        spec=dict(provider='deepinfra',model=model,host='native',port=443,cloud=True,native=True)
+        check(alias not in backends or backends[alias]==spec,'Existing DeepInfra alias uses another model')
+        deepinfra_checks(role,model)
+        current=roles.get(role,config['default'])
+        backends[alias]=spec
+        roles[role]=[a for a in current if a!=alias]+[alias]
+    elif action=='native':
         alias,provider,model=rest
         check(re.fullmatch('[a-zA-Z][a-zA-Z0-9_-]*',alias) and alias not in backends,'Invalid alias')
         check((provider,model) in pi_catalog(),'Unknown Pi model')
@@ -2194,6 +2203,28 @@ def gpu(args):
     print(json.dumps(gpu_rows(),indent=2))
 
 
+def deepinfra_checks(role,model):
+    check(role in SPECIALISTS,'Choose a specialist role')
+    check(('deepinfra',model) in pi_catalog(),'Model missing from Pi catalog')
+    pi_auth('deepinfra')
+    used,limit=cloud_usage()
+    check(limit is not None and limit>used,'Set a finite remaining allowance with swarm cloud')
+    path=D/'budget.json'
+    check(path.exists(),'Set daily and per-call reservations with swarm budget first')
+    cap,reserve=json.loads(path.read_text())
+    check(cap>=reserve>0,'Reservation must fit the daily budget')
+
+
+def deepinfra(args):
+    if not args: return providers(['models','deepinfra'])
+    check(len(args)==2 or (len(args)==3 and args[2]=='--apply'),'deepinfra ROLE MODEL [--apply]')
+    role,model=args[:2]
+    print('Fallback for',role,'will send selected task context to DeepInfra using',model)
+    if len(args)==3: return manage_routes(['deepinfra',role,model])
+    deepinfra_checks(role,model)
+    print('Preview only. Append --apply to activate.')
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -2222,6 +2253,7 @@ def main(args):
     if cmd=='nodes': return nodes(a)
     if cmd=='service': return service(a)
     if cmd=='gpu': return gpu(a)
+    if cmd=='deepinfra': return deepinfra(a)
     if cmd=='health': return health()
     if cmd=='adaptive': return adaptive(a)
     if cmd=='cloud': return cloud_command(a)
@@ -2355,6 +2387,7 @@ def main(args):
     print('nodes [register|replace NAME BASE_URL MODEL | ping | watch | status]')
     print('service heartbeat|inkling enable|disable|status')
     print('gpu [add ALIAS USER@HOST | remove ALIAS]')
+    print('deepinfra [ROLE MODEL [--apply]]')
     print('automation status|pause|resume')
     print('web enable|allow REPO|status|token|disable')
     print('learn ID accept|reject "practice"')
