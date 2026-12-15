@@ -70,3 +70,15 @@ chmod +x "$HOME/docker"
 "$s" qa 3
 for f in "$HOME"/repo-lamai-job-3-*/module.py; do echo "value = 3" > "$f"; done
 if "$s" qa 3 2>/dev/null; then exit 1; fi
+
+# Reviewer output may be fenced or malformed. Never accept embedded verdicts.
+ANSWER=$'```json\n{"verdict":"accept","findings":[]}\n```' "$s" review 1 | grep accept
+for bad in 'private-fragment {"verdict":"accept","findings":[]}' '{"verdict":"revise","findings":[]}'; do
+    if ANSWER="$bad" "$s" review 1 > "$HOME/out" 2> "$HOME/error"; then exit 1; fi
+    grep -q 'No verdict' "$HOME/error"
+    ! grep -q private-fragment "$HOME/error" || exit 1
+    test ! -s "$HOME/out"
+done
+sed -i 's/def ask(prompt): return os.environ\["ANSWER"\]/def ask(prompt): return os.environ.pop("FIRST",os.environ["ANSWER"])/' "$s"
+FIRST='invalid' ANSWER='{"verdict":"revise","findings":["Regression"]}' "$s" review 1 | grep Regression
+"$s" list | grep '1 review'
