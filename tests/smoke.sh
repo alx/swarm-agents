@@ -109,3 +109,7 @@ ANSWER='{"summary":"Idea","evidence":[{"path":"module.py","quote":"value = 1"}],
 "$s" show 5 | grep benchmark
 if "$s" approve 5; then exit 1; fi
 if "$s" replan 5; then exit 1; fi
+"$s" dashboard > "$HOME/dashboard"
+grep 'RECENT ACTIVITY' "$HOME/dashboard"
+grep 'report' "$HOME/dashboard"
+if grep -E 'benchmark|What could improve|private-fragment' "$HOME/dashboard"; then exit 1; fi

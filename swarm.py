@@ -520,10 +520,35 @@ def project_command(cmd, args):
             check(row.rowcount==1,'Unknown note for this repository')
 
 
+def dashboard():
+    """Compact read-only view for a terminal pane. Never trigger a model call."""
+    import datetime
+    width = max(40, min(160,shutil.get_terminal_size().columns))
+    def line(value):
+        print(re.sub(r'[^ -~]', '?', value)[:width])
+    line('SWARM   '+datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d %H:%M UTC'))
+    counts = db.execute('select state,count(*) from jobs group by state order by state')
+    line('  '.join(f'{state} {count}' for state,count in counts) or 'Queue empty')
+    line(' ID   STATE               PROJECT')
+    rows = db.execute("""select id,state,repo from jobs order by
+        case when state like 'paused-%' or state='inspect' then 0
+             when state='awaiting-approval' then 1
+             when state in ('queued','approved','exploring') then 2 else 3 end,
+             id desc limit 12""")
+    for row in rows:
+        line(f"{row['id']:4}  {row['state']:<19} {Path(row['repo']).name}")
+    line('RECENT ACTIVITY (UTC)')
+    for row in db.execute('select * from events order by id desc limit 8'):
+        duration = '' if row['duration_ms'] is None else f" {row['duration_ms']/1000:.1f}s"
+        line(f"{row['at'][11:]} #{row['job'] or '-'} {row['role']} {row['outcome']}"
+             f"{duration} {row['backend']}")
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
     if cmd in ('profile','remember','memory','forget'): return project_command(cmd,a)
+    if cmd=='dashboard': return dashboard()
     if cmd=='history': return history(int(a[0]))
     if cmd=='metrics': return metrics()
     if cmd=='workers': return workers(a[0] if a else 'developer')
@@ -623,7 +648,7 @@ def main(args):
         validate_plan(j['plan'],j['context'])
         return save(i,'approved')
     print('profile REPO /absolute/file ... | remember REPO "decision" | memory REPO | forget REPO NOTE_ID')
-    print('history ID | metrics | workers [role] | probe | add/explore REPO "task" FILE ... | list | run (one step) | show ID | replan ID | approve ID | retry ID | cancel ID')
+    print('dashboard | history ID | metrics | workers [role] | probe | add/explore REPO "task" FILE ... | list | run (one step) | show ID | replan ID | approve ID | retry ID | cancel ID')
     print('verify ID [--repairs 0..2] | feedback ID "instructions" | diff ID | qa ID | review ID')
     print('Optional after manual tests and commit: draft ID BASE_BRANCH --push')
     print('Use trusted repos and nonsecret committed files only. Review and test in the printed worktree. No auto-commit or push.')
