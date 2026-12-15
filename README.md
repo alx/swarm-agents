@@ -78,3 +78,7 @@ Run `swarm verify 3` for Docker QA followed by a fresh review. A failed test or 
 From a repository root, register reviewed text with `swarm profile "$PWD" "$PWD/AGENTS.md" "$HOME/.agents/skills/tdd/SKILL.md"`. This copies up to five files (8 KB each) as guidance. No scripts or plugin tools are loaded. Register again to refresh or use `swarm profile "$PWD" --clear`.
 
 Use `swarm remember "$PWD" "Preserve existing CSV headings"`, `swarm memory "$PWD"` and `swarm forget "$PWD" 1`. Only the latest ten decisions and registered instructions are captured in **new** jobs and sent to configured models. Deleting a note does not erase older job snapshots. Use nonsecret guidance. Paths to the repo and instruction files must be absolute. Worktrees have separate profiles.
+
+## Read-only exploration
+
+`swarm explore "$PWD" "Which assumptions deserve a regression test?" README.md` creates a research job on the explorer route. Use `swarm run` or the timer and read the report via `swarm show ID`. Verified excerpts establish where a quote came from. Interpretations still need review. The report cannot enter the implementation queue. Create a separate development task if desired. Exploration has no internet or live tools.
