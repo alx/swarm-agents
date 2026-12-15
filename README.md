@@ -64,3 +64,7 @@ Without a routes file the original local provider remains the sole route. To ena
 ```
 
 Local URLs must expose an unauthenticated models list. Omit url to reuse a named Pi provider. Only add trusted endpoints. Remove proxy from both lists if you want local-only operation. Cloud routes send selected snapshots and prompts and may incur costs on retries. Use HTTPS and a key variable available to the invoking process, including systemd for unattended use. Set provider-side spending limits. Never store keys in routes.json. Default Pi deadline is 180 seconds per attempt. Roles include planner, developer, reviewer and probe. Run `swarm workers reviewer` for availability without inference and `swarm probe` to exercise routing. Run `python3 tests/routes.py` from the checkout for loopback tests.
+
+## Observability
+
+`swarm history ID` lists UTC state changes, review verdicts, inference attempts and QA timings from this upgrade onward. `swarm metrics` aggregates timed attempts by role, backend and outcome, including retries. A response means transport success only. Elapsed time includes endpoint checks and Pi startup. Events contain no prompts or model replies. The jobs table still holds snapshots. Text mode does not provide authoritative billing or token counts.

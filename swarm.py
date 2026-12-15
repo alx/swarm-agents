@@ -1,6 +1,7 @@
 #!/usr/bin/python3 -I
 """Single user, local queue. No model-controlled tools, shell commands or PR publishing."""
 import http.client
+import time
 import sys,os,sqlite3,subprocess as sp,fcntl,json,re,shutil,tempfile,socket
 from pathlib import Path
 os.umask(0o077)
@@ -10,6 +11,32 @@ db=sqlite3.connect('queue.sqlite',timeout=10)
 db.row_factory=sqlite3.Row
 db.execute("""create table if not exists jobs(id integer primary key, repo text, base text,
  state text, context text, plan text default '', result text default '', tree text default '')""")
+db.execute("""create table if not exists events(
+    id integer primary key, at text default current_timestamp, job integer,
+    role text, backend text, outcome text, duration_ms integer)""")
+active_job = None
+
+
+def record(role, outcome, backend='', started=None, job=None):
+    elapsed = round((time.monotonic()-started)*1000) if started is not None else None
+    with db:
+        db.execute('insert into events(job,role,backend,outcome,duration_ms) values(?,?,?,?,?)',
+                   (active_job if job is None else job, role, backend, outcome, elapsed))
+
+
+def history(job):
+    for row in db.execute('select * from events where job=? order by id', (job,)):
+        print(json.dumps(dict(row)))
+
+
+def metrics():
+    for row in db.execute("""select role,backend,outcome,count(*) attempts,
+           round(avg(duration_ms)) avg_ms,sum(duration_ms) total_ms
+           from events where duration_ms is not null
+           group by role,backend,outcome order by role,backend,outcome"""):
+        print(json.dumps(dict(row)))
+
+
 def check(ok,msg):
     if not ok: raise ValueError(msg)
 def git(p,*args):
@@ -127,13 +154,16 @@ def workers(role):
 def ask(prompt, role='developer'):
     safe(prompt)
     for spec in routes(role):
+        started = time.monotonic()
         try:
             answer = backend(spec, prompt)
             if role == 'probe':
                 check(answer=='READY','Unexpected probe answer')
         except FAILURES as exc:
+            record(role, type(exc).__name__, describe(spec), started)
             print(role, describe(spec), 'unavailable', type(exc).__name__, file=sys.stderr)
             continue
+        record(role, 'response', describe(spec), started)
         print(role, describe(spec), 'selected', file=sys.stderr)
         return answer
     raise RuntimeError('No available backend for '+role+'. Check swarm workers '+role)
@@ -143,6 +173,7 @@ def save(i,state,**kw):
     kw['state']=state
     with db:
         db.execute('update jobs set '+','.join(k+'=?' for k in kw)+' where id=?',(*kw.values(),i))
+    record('state',state,job=i)
     print(i,state)
 def validate_plan(raw,ctx):
     try:
@@ -178,7 +209,8 @@ def run():
     lock()
     j=db.execute("select * from jobs where state in ('queued','approved') order by id limit 1").fetchone()
     if not j: return print('Queue idle')
-    i=j['id']
+    global active_job
+    i=active_job=j['id']
     ctx=j['context']
     try:
         if j['state']=='queued':
@@ -232,6 +264,16 @@ def snapshot(job):
 
 
 def qa(job):
+    started = time.monotonic()
+    try:
+        run_tests(job)
+    except Exception as exc:
+        record('qa', type(exc).__name__, 'docker', started)
+        raise
+    record('qa', 'pass', 'docker', started)
+
+
+def run_tests(job):
     files=snapshot(job)
     check(all(re.fullmatch(r'[A-Za-z_]\w*\.py', name) for name in files),
           'QA supports only top-level Python modules')
@@ -302,12 +344,16 @@ def review(job):
             print(f'Invalid reviewer response ({exc}). Retrying once.', file=sys.stderr)
             prompt = 'Respond in strict JSON. Start with { and end with }.\n' + prompt
             continue
+        record('verdict',report['verdict'])
         print(json.dumps(report, indent=2))
         return report
 
 
 def main(args):
+    global active_job
     cmd,*a=args or ['help']
+    if cmd=='history': return history(int(a[0]))
+    if cmd=='metrics': return metrics()
     if cmd=='workers': return workers(a[0] if a else 'developer')
     if cmd=='probe':
         lock()
@@ -331,12 +377,13 @@ def main(args):
         safe(context)
         with db:
             i=db.execute('insert into jobs(repo,base,state,context) values(?,?,?,?)',(str(repo),base,'queued',context)).lastrowid
+        record('state','queued',job=i)
         return print(i,'queued',base[:10])
     if cmd=='run': return run()
     if cmd=='draft':
         lock()
         check(len(a)==3 and a[2]=='--push','draft ID BASE_BRANCH --push (after testing and committing in the worktree)')
-        i=int(a[0])
+        i=active_job=int(a[0])
         j=db.execute('select * from jobs where id=?',(i,)).fetchone()
         check(j and j['state']=='review','Expected job in review')
         t=Path(j['tree'])
@@ -360,7 +407,7 @@ def main(args):
         return
     if cmd in ('feedback','qa','review','diff','replan','approve','retry','cancel','show'):
         if cmd!='show': lock()
-        i=int(a[0])
+        i=active_job=int(a[0])
         j=db.execute('select * from jobs where id=?',(i,)).fetchone()
         check(j,'Unknown id')
         if cmd=='qa': return qa(j)
@@ -397,7 +444,7 @@ def main(args):
         check(j['state']=='awaiting-approval','No pending plan')
         validate_plan(j['plan'],j['context'])
         return save(i,'approved')
-    print('workers [role] | probe | add REPO "task" FILE ... | list | run (one step) | show ID | replan ID | approve ID | retry ID | cancel ID')
+    print('history ID | metrics | workers [role] | probe | add REPO "task" FILE ... | list | run (one step) | show ID | replan ID | approve ID | retry ID | cancel ID')
     print('feedback ID "instructions" | diff ID | qa ID | review ID')
     print('Optional after manual tests and commit: draft ID BASE_BRANCH --push')
     print('Use trusted repos and nonsecret committed files only. Review and test in the printed worktree. No auto-commit or push.')

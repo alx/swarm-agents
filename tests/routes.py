@@ -43,3 +43,6 @@ esac
     os.environ['TEST_KEY']='placeholder'
     assert probe(['remote']).returncode!=0  # plain HTTP blocked
     print('Route checks passed')
+    metrics=subprocess.check_output(['python3','-I','swarm.py','metrics'],text=True)
+    assert 'TimeoutExpired' in metrics and 'response' in metrics
+    assert 'placeholder' not in metrics
