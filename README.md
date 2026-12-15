@@ -139,3 +139,7 @@ Run `swarm health` for local resource readings and recent timings. `swarm benchm
 ## Find context at HEAD
 
 Preview with `swarm discover "$PWD" "check programme metrics"`. Queue with `swarm explore "$PWD" "check programme metrics" --auto` or `swarm add` with the same arguments. Selection is recalculated at enqueue time. Explicit paths remain supported. Up to 80 filename-ranked source and documentation candidates are scored by keyword overlap, then up to six committed files fit within 28 KB. Hidden paths and common sensitive or generated files are skipped. Heuristics can miss secrets or relevant files. Use only trusted, nonsecret repos with --auto.
+
+## Web research
+
+`swarm research "Compare published claims" https://example.org/article` snapshots one to three explicit public HTTPS pages using curl and queues a read-only explorer report. Run the worker and inspect the report for URL and quote evidence. No search engine, browser session, redirects, model-selected URLs or credentials. Public IPv4 only, no query strings, maximum 512 KiB per page and 10,000 normalized characters per excerpt. Source text is untrusted and may reach configured inference providers. The worker verifies quoted text against the saved excerpt, not the underlying claim.

@@ -125,3 +125,4 @@ if grep -E 'secrets|config' "$HOME/selection"; then exit 1; fi
 "$s" explore "$r" widget --auto
 ANSWER='{"summary":"Idea","evidence":[{"path":"widget.py","quote":"def widget"}],"uncertainties":[],"experiments":["measure"]}' "$s" run
 "$s" show 6 | grep measure
+python3 -B tests/features.py

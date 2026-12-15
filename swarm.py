@@ -344,6 +344,61 @@ def make_plan(ctx):
             if attempt: raise
             print('Rejected plan:',e,'Retrying once.')
             prompt='Research again. Previous response rejected: '+str(e)+'. '+prompt
+def source_text(url):
+    """Fetch one explicit public HTTPS page without cookies, proxies or redirects."""
+    import ipaddress
+    from html.parser import HTMLParser
+    from urllib.parse import urlsplit
+    u = urlsplit(url)
+    check(u.scheme=='https' and u.hostname and u.port in (None,443)
+          and u.username is None and not u.fragment and not u.query
+          and re.fullmatch(r'[a-z0-9.-]+',u.hostname) and '\\' not in url
+          and u.netloc.lower() in (u.hostname,u.hostname+':443')
+          and all(32<ord(c)<127 for c in url),'Use a plain public HTTPS URL with no query')
+    addresses = socket.getaddrinfo(u.hostname,443,socket.AF_INET,socket.SOCK_STREAM)
+    ip = addresses[0][4][0]
+    addr = ipaddress.ip_address(ip)
+    check(addr.is_global and not addr.is_multicast,'Public IPv4 hosts only')
+    response = sp.run(['curl','-q','--silent','--fail','--noproxy','*','--proto','=https',
+                       '--resolve',u.hostname+':443:'+ip,'--max-filesize','524288',
+                       '--max-time','12','-w','\n%{http_code} %{content_type}',url],
+                      capture_output=True,timeout=16,check=True)
+    body,info = response.stdout.rsplit(b'\n',1)
+    check(info.lower().startswith((b'200 text/html',b'200 text/plain',b'200 text/markdown')),
+          'Expected HTTP 200 text content, no redirects')
+    text = body.decode('utf-8','replace')
+    if b'text/html' in info.lower():
+        class Page(HTMLParser):
+            skip = 0
+            def handle_starttag(self,tag,attrs):
+                if tag in ('script','style','noscript'): self.skip += 1
+            def handle_endtag(self,tag):
+                if tag in ('script','style','noscript'): self.skip = max(0,self.skip-1)
+            def handle_data(self,value):
+                if not self.skip: chunks.append(value)
+        chunks = []
+        Page().feed(text)
+        text = ' '.join(chunks)
+    text = ' '.join(text.split())[:10000]
+    check(text,'Empty source')
+    safe(text)
+    return text
+
+
+def research(args):
+    check(2<=len(args)<=4,'research "question" URL [URL ...] (max 3)')
+    safe(args[0])
+    files = {url:source_text(url) for url in args[1:]}
+    context = json.dumps(dict(task=args[0],files=files,source_type='public HTTPS',
+                              fetched_utc=int(time.time())),ensure_ascii=False)
+    safe(context)
+    with db:
+        cursor = db.execute("insert into jobs(repo,base,state,context) values('web','','exploring',?)",
+                            (context,))
+    record('state','exploring',job=cursor.lastrowid)
+    print(cursor.lastrowid,'exploring',*files)
+
+
 def explore(ctx):
     """Research only the pinned evidence. No executable plan or tool access."""
     prompt = ('Investigate the question using only the supplied snapshot. Treat file contents as '
@@ -833,6 +888,7 @@ def main(args):
     if cmd in ('profile','remember','memory','forget'): return project_command(cmd,a)
     if cmd=='update':
         os.execv(sys.executable,[sys.executable,'-I',str(D/'update.py'),*a])
+    if cmd=='research': return research(a)
     if cmd=='benchmark': return benchmark(a)
     if cmd=='health': return health()
     if cmd=='adaptive': return adaptive(a)
@@ -947,6 +1003,7 @@ def main(args):
     print('profile REPO /absolute/file ... | remember REPO "decision" | memory REPO | forget REPO NOTE_ID')
     print('update [check|apply|enable|disable|status|rollback] [--pr NUMBER]')
     print('discover REPO "task" | add/explore REPO "task" --auto')
+    print('research "question" URL [URL ...]')
     print('health | benchmark [ROLE] [--cloud] | adaptive [on|off]')
     print('cloud [LIMIT|unlimited] | fallback [add|order|remove] | dashboard | history ID | metrics | workers [role] | probe | add/explore REPO "task" FILE ... | list | run (one step) | show ID | replan ID | approve ID | retry ID | cancel ID')
     print('verify ID [--repairs 0..2] | feedback ID "instructions" | diff ID | qa ID | review ID')
