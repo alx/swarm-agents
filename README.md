@@ -238,3 +238,9 @@ Discovery lists Pi catalog entries, without validating access. Import creates an
 `circuits [ROLE]`
 
 Two consecutive failed timed attempts within 90 seconds suppress the provider/model across roles. Explicit probes and benchmarks bypass the cooldown. If all routes are cooling down the existing queue retry policy applies.
+
+### pressure
+
+`pressure [on|off]`
+
+Enable to defer swarm run, including manual steps, below 2 GiB available memory or 10 GiB disk, at CPU some PSI ≥35% or memory full PSI ≥5% over 60s, or if metrics are missing. The next invocation rechecks automatically. Disabled initially.

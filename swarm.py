@@ -579,6 +579,11 @@ def briefing():
 
 def run():
     lock()
+    if (D/'pressure-gate').exists():
+        reasons=pressure_reasons()
+        if reasons:
+            record('scheduler','deferred-'+','.join(reasons))
+            return print('Queue deferred:',*reasons)
     enqueue_audits()
     j=db.execute("""select jobs.* from jobs left join delays on jobs.id=delays.job
                     where state in ('queued','approved','exploring')
@@ -1670,6 +1675,31 @@ def circuits(args):
         print(describe(spec),'cooling down' if cooling(spec) else 'eligible')
 
 
+def pressure_reasons(root=Path('/proc')):
+    flags=[]
+    if shutil.disk_usage(D).free<10*2**30: flags.append('disk')
+    try:
+        available=int(re.search(r'MemAvailable:\s+(\d+)',(root/'meminfo').read_text())[1])
+        if available<2*1024**2: flags.append('ram')
+        for metric,scope,limit in [('cpu','some',35),('memory','full',5)]:
+            data=(root/'pressure'/metric).read_text()
+            value=float(re.search('^'+scope+r' .*?avg60=([0-9.]+)',data,re.M)[1])
+            if value>=limit: flags.append(metric)
+    except (OSError,ValueError,TypeError):
+        flags.append('metrics-unavailable')
+    return flags
+
+
+def pressure(args):
+    path=D/'pressure-gate'
+    check(args in ([],['on'],['off']),'pressure on|off')
+    if args:
+        lock()
+        if args==['on']: path.touch()
+        else: path.unlink(missing_ok=True)
+    print('enabled' if path.exists() else 'disabled',pressure_reasons() or 'ready')
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -1687,6 +1717,7 @@ def main(args):
     if cmd=='benchmark': return benchmark(a)
     if cmd=='providers': return providers(a)
     if cmd=='circuits': return circuits(a)
+    if cmd=='pressure': return pressure(a)
     if cmd=='health': return health()
     if cmd=='adaptive': return adaptive(a)
     if cmd=='cloud': return cloud_command(a)
@@ -1809,6 +1840,7 @@ def main(args):
     print('discover REPO "task" | add/explore REPO "task" --auto')
     print('providers discover | models PROVIDER | import ALIAS PROVIDER MODEL')
     print('circuits [ROLE]')
+    print('pressure [on|off]')
     print('automation status|pause|resume')
     print('web enable|allow REPO|status|token|disable')
     print('learn ID accept|reject "practice"')
