@@ -54,6 +54,17 @@ with tempfile.TemporaryDirectory() as h:
     assert client.post('/routing',data=dict(order,order='unknown')).status_code==409
     assert client.post('/routing',data=order).status_code==303
     assert client.get('/routing').json['roles']=={'planner':['primary']}
+    assert client.post('/automation',data=dict(csrf=csrf,action='pause')).status_code==409
+    assert client.post('/automation',data=dict(csrf=csrf,action='restart')).status_code==400
+    from unittest.mock import patch
+    units=Path(h)/'.config/systemd/user'
+    units.mkdir(parents=True,exist_ok=True)
+    for ext in ('timer','service'):
+        (units/('lamai-swarm.'+ext)).write_text('# lamai-swarm managed v1\n')
+    with patch.object(s.sp,'run') as run:
+        for action,verb in [('pause','disable'),('resume','enable')]:
+            s.automation(action)
+            run.assert_any_call(['systemctl','--user',verb,'--now','lamai-swarm.timer'],check=True,timeout=10)
     s.lock()
     s.mark_active('qa')
     status=client.get('/status').json
