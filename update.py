@@ -145,6 +145,20 @@ def select(catalog, installed, number):
     return max(tips) if tips else (None,base)
 
 
+def record_install(action, pr=None, sha=''):
+    path=D/'deployments.json'
+    try:
+        try:
+            rows=json.loads(path.read_text())
+        except (ValueError, FileNotFoundError):
+            rows=[]
+        entry=dict(utc=time.strftime('%Y-%m-%d %H:%M:%S',time.gmtime()),
+                   action=action,pr=pr,commit=sha[:12])
+        atomic(path,json.dumps([entry]+rows[:49]).encode())
+    except Exception:
+        print('Warning: could not record deployment')
+
+
 def atomic(path, content, mode=0o600):
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
         tmp.write(content)
@@ -305,6 +319,7 @@ def update(args):
             atomic(WORKER,installed,0o700)
             raise
         (D/'probe-qwen4-ok').unlink(missing_ok=True)
+        record_install('merged and installed' if merging else 'installed',n,sha)
     print(f'Installed #{n} {sha[:12]}.')
     if merging:
         cleanup(n,sha,branch)
@@ -381,6 +396,7 @@ def main():
                 atomic(WORKER,(D/'swarm.previous').read_bytes(),0o700)
                 (D/'installed.sha').unlink(missing_ok=True)
                 (D/'probe-qwen4-ok').unlink(missing_ok=True)
+                record_install('rollback')
             print('Restored previous worker. Automatic updates disabled.')
         else:
             update(args)

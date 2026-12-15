@@ -1109,7 +1109,13 @@ def web_snapshot():
         info['route_counts']={r:len(routes(r)) for r in ('developer','planner','reviewer','explorer')}
     except Exception:
         info['route_counts']='configuration invalid'
-    return dict(info=info,jobs=jobs,events=events,delays=delays,current=current)
+    marker=D/'installed.sha'
+    info['installed']=marker.read_text().strip() if marker.exists() else 'unknown'
+    try:
+        deployments=json.loads((D/'deployments.json').read_text())[:50]
+    except (OSError,ValueError,TypeError):
+        deployments=[]
+    return dict(deployments=deployments,info=info,jobs=jobs,events=events,delays=delays,current=current)
 
 
 def web_app(token):
@@ -1316,7 +1322,7 @@ LOGIN_HTML=WEB_STYLE+"""<h1>Swarm / Sign in</h1><form method="post"><label>Local
 <input name="token" type="password" required autofocus><p><button>Sign in</button></p></form>"""
 WEB_HTML=WEB_STYLE+"""<header><h1>Swarm <b>/</b> Operations</h1><small id="clock">Connecting…</small>
 <form action="/logout" method="post"><input type="hidden" name="csrf" value="{{csrf}}"><button>Sign out</button></form></header>
-<nav>{% for key,name in [('overview','Overview'),('process','Processes'),('jobs','Jobs'),('new','New task'),('diagnostics','Diagnostics')] %}<a href="#{{key}}">{{name}}</a>{% endfor %}</nav>
+<nav>{% for key,name in [('overview','Overview'),('process','Processes'),('jobs','Jobs'),('new','New task'),('deploy', 'Deployments'),('diagnostics','Diagnostics')] %}<a href="#{{key}}">{{name}}</a>{% endfor %}</nav>
 <div id="warning"></div>
 <section id="overview"><div id="cards" class="row"></div><h2>Queue</h2><div id="counts" class="row"></div><h2>Services</h2><pre id="services"></pre></section>
 <section hidden id="process"><h2>Active worker and child processes</h2><pre id="active"></pre><h2>Deferred jobs</h2><div class="scroll" id="wait"></div><h2>Recent activity · UTC</h2><div class="scroll" id="events"></div></section>
@@ -1328,6 +1334,7 @@ WEB_HTML=WEB_STYLE+"""<header><h1>Swarm <b>/</b> Operations</h1><small id="clock
 <label>Committed paths separated by spaces, or --auto for discovery</label><input name="files" placeholder="README.md" required>
 <p>Use nonsecret files only. Configured inference routes may receive the selected content.</p><button>Queue task</button></form>
 {% else %}Register a repository via SSH using <code>swarm web allow /absolute/project/path</code>, then reload.{% endif %}</section>
+<section hidden id="deploy"><h2>Deployments</h2><pre id="version"></pre><div id="installs"></div></section>
 <section hidden id="diagnostics"><h2>Shareable diagnostic summary</h2><p>Review before sharing. Excludes task text, project names, credentials, endpoint names and source files.</p>
 <button id="copy">Copy diagnostics</button><pre id="report"></pre></section>
 <script src="/app.js"></script>"""
@@ -1365,7 +1372,7 @@ function table(id,rows,keys){
 }
 async function refresh(){
  try{
-  const {info:i,current:c,jobs,delays,events}=await get('/status');
+  const {deployments,info:i,current:c,jobs,delays,events}=await get('/status');
   el('clock').textContent=i.utc+' UTC · refresh 5s';
   el('warning').textContent=i.task_timer==='active'?'':'Task timer inactive or unknown. Use swarm run via SSH to advance the queue.';
   cards('cards',{'Worker':i.worker,'Load · 1m':i.load[0].toFixed(2),'RAM free · MiB':i.available_mib,'Disk free · GiB':i.free_gib});
@@ -1374,6 +1381,8 @@ async function refresh(){
   el('active').textContent=JSON.stringify(c,null,2);
   table('wait',delays,['job','attempts','due']);table('events',events,['at','job','role','backend','outcome','duration_ms']);
   table('list',jobs,['id','state','project','task','base']);
+  el('version').textContent='Installed candidate '+i.installed+' · Timer '+i.update_timer;
+  table('installs',deployments,['utc','action','pr','commit']);
   el('report').textContent=JSON.stringify(i,null,2);
  }catch(e){el('warning').textContent='Dashboard disconnected. Retrying…'}
  finally{setTimeout(refresh,5000)}
