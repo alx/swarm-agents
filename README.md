@@ -82,3 +82,7 @@ Use `swarm remember "$PWD" "Preserve existing CSV headings"`, `swarm memory "$PW
 ## Read-only exploration
 
 `swarm explore "$PWD" "Which assumptions deserve a regression test?" README.md` creates a research job on the explorer route. Use `swarm run` or the timer and read the report via `swarm show ID`. Verified excerpts establish where a quote came from. Interpretations still need review. The report cannot enter the implementation queue. Create a separate development task if desired. Exploration has no internet or live tools.
+
+## Monitoring over SSH or in Herdr
+
+In a dedicated pane run `watch -n 3 -t "$HOME/.local/share/lamai-swarm/swarm dashboard"`. The snapshot prioritizes paused jobs, approvals and pending work. It shows recent events and durations without sending prompts, probing endpoints or exposing task text. Use `swarm list` for the complete queue. This requires no Herdr configuration changes.
