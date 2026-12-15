@@ -320,12 +320,7 @@ def ask(prompt, role='developer'):
     choices=ranked(role)
     if role=='reviewer' and (D/'independent-review').exists():
         choices=independent_choices(active_job,choices)
-    if globals().get('slot_index') and role!='probe':
-        count=next((i for i,x in enumerate(choices) if x.get('cloud')),len(choices))
-        if count>1:
-            n=slot_index%count
-            choices=choices[n:count]+choices[:n]+choices[count:]
-    for spec in choices:
+    for spec,wait in dispatch_order(choices):
         if role!='probe' and cooling(spec):
             record(role,'cooldown',describe(spec))
             continue
@@ -333,7 +328,11 @@ def ask(prompt, role='developer'):
         try:
             globals()['live_backend']=describe(spec)
             mark_active(role)
-            with endpoint_slot(spec):
+            with endpoint_slot(spec,wait) as acquired:
+                if not acquired:
+                    spec['_busy']=True
+                    record(role,'busy',describe(spec))
+                    continue
                 answer = backend(spec, prompt, role)
             if role == 'probe':
                 require_backend(answer=='READY','Pi responded but did not return READY')
@@ -1833,14 +1832,33 @@ def distinct_jobs(rows,width):
     return list(picked.values())
 
 
+def dispatch_order(choices):
+    import itertools
+    for cloud,group in itertools.groupby(choices,lambda s:bool(s.get('cloud'))):
+        busy=[]
+        for spec in group:
+            if cloud or 'slot_index' not in globals():
+                yield spec,True
+            else:
+                yield spec,False
+                if spec.pop('_busy',False):
+                    busy.append(spec)
+        for spec in busy:
+            yield spec,True
+
+
 @contextlib.contextmanager
-def endpoint_slot(spec):
+def endpoint_slot(spec,wait=True):
     import hashlib
     key='cloud' if spec.get('cloud') else spec['host'].lower()
     path=D/('slot-'+hashlib.sha256(key.encode()).hexdigest())
     with path.open('a') as slot:
-        fcntl.flock(slot,fcntl.LOCK_EX)
-        yield
+        try:
+            fcntl.flock(slot,fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+        except BlockingIOError:
+            yield False
+            return
+        yield True
 
 
 def parallel_jobs(rows):

@@ -156,3 +156,13 @@ with tempfile.TemporaryDirectory() as home:
     assert s.gpu_rows()[0]['temp_c']==49
     s.gpu(['remove','lab'])
 
+
+    s.slot_index=1
+    x,y,z=dict(host='x'),dict(host='y'),dict(cloud=True)
+    order=s.dispatch_order([x,y,z])
+    assert next(order)==(x,False)
+    x['_busy']=True
+    assert list(order)==[(y,False),(x,True),(z,True)]
+    with s.endpoint_slot(x):
+        with s.endpoint_slot(x,False) as available: assert not available
+    del s.slot_index

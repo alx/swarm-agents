@@ -320,3 +320,5 @@ Processes polls the active parallel slots every five seconds. Each row identifie
 `gpu [add ALIAS USER@HOST | remove ALIAS]`
 
 Register only trusted SSH destinations with working key authentication. Example: swarm gpu add fami alx@100.116.97.99. Run swarm nodes ping or enable the heartbeat service. Backends shows numeric samples without SSH account names.
+
+Parallel children try idle local hosts in configured order, then wait for occupied local slots before moving to a later cloud fallback. An occupied slot does not count as a failed inference.
