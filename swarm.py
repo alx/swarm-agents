@@ -210,8 +210,77 @@ FAILURES = (OSError, sp.SubprocessError, ValueError, KeyError, TypeError, Attrib
             http.client.HTTPException)
 
 
-def workers(role):
+def benchmark(args):
+    """Measure the configured route with a constant prompt, never a project."""
+    lock()
+    role = args[0] if args and not args[0].startswith('--') else 'developer'
+    check(args in ([], [role], ['--cloud'], [role,'--cloud']), 'benchmark [ROLE] [--cloud]')
+    successes = 0
     for spec in routes(role):
+        if spec.get('cloud') and '--cloud' not in args:
+            print(describe(spec),'cloud skipped')
+            continue
+        start = time.monotonic()
+        outcome = 'ready'
+        try:
+            answer = backend(spec, 'Reply with just the word READY', 'benchmark')
+            require_backend(answer == 'READY', 'unexpected response')
+            successes += 1
+        except FAILURES as exc:
+            outcome = type(exc).__name__
+        record('benchmark',outcome,describe(spec),start)
+        print(describe(spec),outcome,round(time.monotonic()-start,3),'seconds')
+    check(successes,'No benchmark succeeded')
+
+
+def ranked(role):
+    specs = routes(role)
+    if not Path('adaptive').exists() or role=='probe':
+        return specs
+    # Compare only measured local routes; never promote cloud, or displace
+    # an unmeasured route. A failed measurement remains eligible for fallback.
+    slots, scores = [], []
+    for index,spec in enumerate(specs):
+        if spec.get('cloud'):
+            continue
+        last = db.execute("""select outcome,duration_ms from events
+            where backend=? and role='benchmark' and at>=datetime('now','-6 hours')
+            order by id desc limit 1""",(describe(spec),)).fetchone()
+        if last:
+            slots.append(index)
+            scores.append((last['outcome']!='ready',last['duration_ms'],index,spec))
+    for index, score in zip(slots,sorted(scores)):
+        specs[index]=score[-1]
+    return specs
+
+
+def adaptive(args):
+    check(args in ([],['on'],['off']), 'adaptive [on|off]')
+    path = Path('adaptive')
+    if args:
+        lock()
+        if args[0]=='on':
+            path.touch()
+        else:
+            path.unlink(missing_ok=True)
+    print('adaptive','on' if path.exists() else 'off')
+
+
+def health():
+    print('load (1/5/15 min)', *os.getloadavg(), 'logical CPUs',os.cpu_count())
+    print('disk free GiB',round(shutil.disk_usage(D).free/2**30,2))
+    mem = Path('/proc/meminfo')
+    if mem.exists():
+        for line in mem.read_text().splitlines():
+            if line.split(':')[0] in ('MemAvailable','SwapFree','SwapTotal'):
+                print(line)
+    for row in db.execute("""select role,backend,outcome,duration_ms from events
+                            where duration_ms is not null order by id desc limit 8"""):
+        print(json.dumps(dict(row)))
+
+
+def workers(role):
+    for spec in ranked(role):
         try:
             status = backend(spec)
         except FAILURES as exc:
@@ -221,7 +290,7 @@ def workers(role):
 
 def ask(prompt, role='developer'):
     safe(prompt)
-    for spec in routes(role):
+    for spec in ranked(role):
         started = time.monotonic()
         try:
             answer = backend(spec, prompt, role)
@@ -714,6 +783,9 @@ def main(args):
     if cmd in ('profile','remember','memory','forget'): return project_command(cmd,a)
     if cmd=='update':
         os.execv(sys.executable,[sys.executable,'-I',str(D/'update.py'),*a])
+    if cmd=='benchmark': return benchmark(a)
+    if cmd=='health': return health()
+    if cmd=='adaptive': return adaptive(a)
     if cmd=='cloud': return cloud_command(a)
     if cmd=='fallback': return manage_routes(a)
     if cmd=='dashboard': return dashboard()
@@ -819,6 +891,7 @@ def main(args):
         return save(i,'approved')
     print('profile REPO /absolute/file ... | remember REPO "decision" | memory REPO | forget REPO NOTE_ID')
     print('update [check|apply|enable|disable|status|rollback] [--pr NUMBER]')
+    print('health | benchmark [ROLE] [--cloud] | adaptive [on|off]')
     print('cloud [LIMIT|unlimited] | fallback [add|order|remove] | dashboard | history ID | metrics | workers [role] | probe | add/explore REPO "task" FILE ... | list | run (one step) | show ID | replan ID | approve ID | retry ID | cancel ID')
     print('verify ID [--repairs 0..2] | feedback ID "instructions" | diff ID | qa ID | review ID')
     print('Optional after manual tests and commit: draft ID BASE_BRANCH --push')

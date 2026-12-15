@@ -120,3 +120,12 @@ esac
     assert cli('fallback','order','probe','proxy','local').returncode==0
     assert 'local/ok selected' in cli('probe').stderr
     print('Outage and cloud allowance checks passed')
+    assert cli('fallback','add','badgpu',backends['ok']['url'],'broken').returncode==0
+    assert cli('fallback','order','developer','badgpu','local','proxy').returncode==0
+    b=cli('benchmark')
+    assert b.returncode==0 and 'cloud skipped' in b.stdout,b
+    assert cli('adaptive','on').returncode==0
+    assert cli('workers').stdout.startswith('local/ok')
+    assert cli('adaptive','off').returncode==0
+    assert cli('workers').stdout.startswith('badgpu/broken')
+    assert 'disk free' in cli('health').stdout
