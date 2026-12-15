@@ -33,6 +33,8 @@ with tempfile.TemporaryDirectory() as h:
     assert client.post('/tasks',data=dict(data,mode='approve')).status_code==400
     assert client.post('/tasks',data=data).status_code==303
     assert client.get('/job/1').json['state']=='queued'
+    (work/'installed.sha').write_text('a'*40)
+    assert client.get('/status').json['info']['installed']=='a'*40
     s.lock()
     s.mark_active('qa')
     status=client.get('/status').json

@@ -210,3 +210,5 @@ Use `swarm update enable` without the flag to restore installation-only polling,
 ### Validation logs
 
 The trusted helper prints one result per test suite. Full stdout and stderr, including deliberate negative tests, stay under ~/.local/share/lamai-swarm/validation-logs/ for the last ten attempts. Treat those logs as private. Worker auto-updates do not replace update.py. Refresh the helper manually after reviewing a change to it.
+
+Deployments shows the installed candidate and up to 50 installs or rollbacks recorded since updating the trusted helper.
