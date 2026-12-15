@@ -105,6 +105,27 @@ def cloud_allowed():
     return limit is None or used < limit
 
 
+class BackendError(ValueError):
+    """Only raise with safe diagnostics, never raw provider text."""
+
+
+def require_backend(ok, message):
+    if not ok:
+        raise BackendError(message)
+
+
+def reason(exc):
+    if isinstance(exc, BackendError):
+        return str(exc)
+    if isinstance(exc, sp.TimeoutExpired):
+        return f'process timeout after {exc.timeout}s'
+    if isinstance(exc, json.JSONDecodeError):
+        return 'invalid Pi configuration or Tailscale JSON'
+    if isinstance(exc, KeyError):
+        return 'missing provider or required configuration field'
+    return type(exc).__name__
+
+
 def backend(spec, prompt=None, role='probe'):
     """Probe local model availability; use isolated Pi for inference."""
     from urllib.parse import urlsplit
@@ -125,7 +146,7 @@ def backend(spec, prompt=None, role='probe'):
                 targets.update(peer.get('TailscaleIPs',[]))
                 if dns:
                     targets.add(dns)
-    check(u.hostname in targets and (u.port or (443 if u.scheme=='https' else 80)) == port
+    require_backend(u.hostname in targets and (u.port or (443 if u.scheme=='https' else 80)) == port
           and not u.username and not u.query and not u.fragment
           and (u.scheme == 'https' if cloud else u.scheme in ('https','http')),
           'Endpoint mismatch')
@@ -137,7 +158,7 @@ def backend(spec, prompt=None, role='probe'):
                 return 'disabled by cloud limit'
             raise ValueError('Cloud allowance exhausted')
         key = spec.get('key_env','')
-        check(re.fullmatch('[A-Z_][A-Z0-9_]*',key) and os.environ.get(key),'Missing cloud credential')
+        require_backend(re.fullmatch('[A-Z_][A-Z0-9_]*',key) and os.environ.get(key),'Missing cloud credential')
         cfg = dict(baseUrl=cfg['baseUrl'], apiKey=key)
         if prompt is None:
             return 'configured (inference untested)'
@@ -147,17 +168,27 @@ def backend(spec, prompt=None, role='probe'):
         try:
             conn.request('GET',u.path.rstrip('/')+'/models')
             response = conn.getresponse()
-            check(response.status==200,'Model list unavailable')
-            catalog = json.loads(response.read(1048576))
+            require_backend(response.status==200,f'model list HTTP {response.status}')
+            try:
+                catalog = json.loads(response.read(1048576))
+            except ValueError:
+                raise BackendError('model list is not valid JSON') from None
+            require_backend(isinstance(catalog,dict) and isinstance(catalog.get('data'),list)
+                            and all(isinstance(item,dict) for item in catalog['data']),
+                            'invalid model list schema')
         finally:
             conn.close()
         found = next((x for x in catalog['data'] if x.get('id')==model), None)
-        check(found is not None, 'Model unavailable')
+        ids = [item.get('id') for item in catalog['data']]
+        visible = [key for key in ids if isinstance(key,str)
+                   and re.fullmatch(r'[A-Za-z0-9._:/-]{1,96}',key) and not key.startswith('sk-')][:10]
+        summary = ', '.join(visible) or 'none'
+        require_backend(found is not None, 'requested model missing; advertised IDs: '+summary)
         window = found.get('meta',{}).get('n_ctx',entry.get('contextWindow',32768))
-        check(type(window)==int and window>=8192,'Unexpected context limit')
+        require_backend(type(window)==int and window>=8192,'Unexpected context limit')
         entry['contextWindow'] = window
         if prompt is None:
-            return 'available'
+            return f'available (context {window})'
     entry.update(id=model,name=model,input=['text'])
     cfg.update(models=[entry],api='openai-completions')
     with tempfile.TemporaryDirectory(dir=D) as tmp:
@@ -171,7 +202,8 @@ def backend(spec, prompt=None, role='probe'):
             # The worker lock serializes the allowance check and dispatch.
             record(role,'cloud-dispatch',describe(spec))
         r=sp.run(a,input=prompt,text=True,cwd=tmp,env=env,capture_output=True,timeout=spec.get("timeout",180))
-        check(r.returncode==0 and r.stdout.strip(),'Pi failed; check CLI flags, direct provider credentials and endpoint in SSH')
+        require_backend(r.returncode==0, f'Pi exited with code {r.returncode}')
+        require_backend(r.stdout.strip(), 'Pi returned empty stdout')
         return r.stdout.strip()
 
 FAILURES = (OSError, sp.SubprocessError, ValueError, KeyError, TypeError, AttributeError,
@@ -183,7 +215,7 @@ def workers(role):
         try:
             status = backend(spec)
         except FAILURES as exc:
-            status = 'unavailable (' + type(exc).__name__ + ')'
+            status = 'unavailable (' + reason(exc) + ')'
         print(describe(spec), status)
 
 
@@ -194,10 +226,11 @@ def ask(prompt, role='developer'):
         try:
             answer = backend(spec, prompt, role)
             if role == 'probe':
-                check(answer=='READY','Unexpected probe answer')
+                require_backend(answer=='READY','Pi responded but did not return READY')
         except FAILURES as exc:
             record(role, type(exc).__name__, describe(spec), started)
-            print(role, describe(spec), 'unavailable', type(exc).__name__, file=sys.stderr)
+            print(role, describe(spec), 'unavailable:', reason(exc),
+                  f'({time.monotonic()-started:.2f}s)', file=sys.stderr)
             continue
         record(role, 'response', describe(spec), started)
         print(role, describe(spec), 'selected', file=sys.stderr)

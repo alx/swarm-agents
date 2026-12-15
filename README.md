@@ -107,3 +107,7 @@ If every route fails during a queued step, the command exits nonzero and keeps t
 ## Cloud allowance
 
 Use `swarm cloud 0` to skip routes marked cloud, `swarm cloud 10` for ten cloud dispatches per UTC day across all jobs and probes, `swarm cloud` to inspect usage, and `swarm cloud unlimited` to remove the cap. No cloud backend is enabled by default. Once explicitly registered, cloud routes are uncapped unless you set a limit. Mark all paid endpoints as cloud. Each Pi invocation counts even if it fails. Internal provider retries, tokens and dollar charges are not observable here. This setting does not affect interactive Pi sessions or routes configured as local.
+
+### Diagnosing a failed probe
+
+Run `swarm workers probe` for the availability check, then `swarm probe` for actual inference. A local catalog entry only confirms that the model is advertised. The probe distinguishes endpoint configuration errors, HTTP status, invalid model lists, missing model IDs, inference process failures and unexpected replies. Diagnostics can include up to ten model identifiers but omit raw response bodies and Pi output. Review names before sharing. Only registered routes participate in failover.
