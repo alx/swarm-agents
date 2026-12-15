@@ -282,3 +282,9 @@ Group up to eight repository and committed file pairs under one daily maintenanc
 `independent [on|off]`
 
 When enabled, review and verify require an eligible reviewer whose model ID differs from every recorded developer or repair response on the job. Unknown authorship blocks review. Different aliases for the same underlying weights cannot be detected. Configure the reviewer order first. Existing human approval requirements remain.
+
+### calibrate
+
+`calibrate ROLE [--apply]`
+
+Run a local synthetic JSON reproduction test per configured role alias. The fastest correct local response wins the earliest local slot. Failed models remain fallbacks. Cloud aliases stay fixed and are never benchmarked here. Use --apply to save the resulting role order. This measures formatting and latency only. Disable adaptive routing if you want fixed rankings.
