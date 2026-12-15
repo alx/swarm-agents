@@ -155,3 +155,18 @@ Register `swarm audit daily "$PWD" "Identify regressions" README.md`. The next `
 ## Learn from review decisions
 
 Use `swarm learn 3 reject "Runtime type restrictions on numeric inputs"` or `swarm learn 3 accept "Test Decimal compatibility"`. Describe the practice itself. The command saves an attributed Avoid or Prefer note, without approving, rejecting or editing the job. New jobs receive the latest ten project notes. Use `swarm memory "$PWD"` to inspect and `swarm forget "$PWD" NOTE_ID` to remove. A reviewer's opinion alone never becomes a standing preference.
+
+## Local Flask dashboard
+
+Python venv support and a user systemd session are required. The optional service uses Waitress and installs Flask and Waitress in a dedicated environment. Run on the worker host:
+
+```bash
+swarm web allow "$HOME/swarm-playground"
+swarm web enable
+swarm web status
+swarm web token
+```
+
+Run the SSH forwarding command printed by status on your workstation. Visit http://127.0.0.1:8765 and enter the token locally. The service binds to loopback, asks the OS for a free port, and tries to reuse it next time. Use status after restarting. Do not share the token, expose the service publicly or register untrusted repositories.
+
+Overview, Processes, Jobs, New task and Diagnostics refresh every five seconds. Only the active swarm worker and direct children are shown. Task submission uses the installed CLI, registered roots and committed files. Web users cannot approve, run, deploy or publish jobs. New jobs need the task timer or a manual swarm run. Only share the reviewed diagnostics panel, not job details. Use `swarm web disable` to stop the service. Restart with `systemctl --user restart lamai-swarm-web.service` after worker updates. Test with `python3 tests/web.py` in a Flask 3.1 and Waitress 3 environment.

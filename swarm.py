@@ -1,5 +1,6 @@
 #!/usr/bin/python3 -I
 """Single user, local queue. No model-controlled tools, shell commands or PR publishing."""
+import contextlib
 import http.client
 import time
 import sys,os,sqlite3,subprocess as sp,fcntl,json,re,shutil,tempfile,socket
@@ -48,6 +49,16 @@ def lock():
     global fd
     fd=open('worker.lock','a')
     fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    mark_active('starting')
+
+
+def mark_active(role):
+    if 'fd' not in globals():
+        return
+    fd.seek(0)
+    fd.truncate()
+    json.dump(dict(state='busy',role=role,pid=os.getpid(),started=time.time(),job=active_job),fd)
+    fd.flush()
 def routes(role):
     path = D/'routes.json'
     if not path.exists():
@@ -290,6 +301,7 @@ def workers(role):
 
 def ask(prompt, role='developer'):
     safe(prompt)
+    mark_active(role)
     for spec in ranked(role):
         started = time.monotonic()
         try:
@@ -662,6 +674,7 @@ class TestFailure(Exception):
 
 
 def qa(job, files=None):
+    mark_active('qa')
     started = time.monotonic()
     try:
         run_tests(job, files)
@@ -1021,12 +1034,334 @@ def children(parent):
         print(row['id'],row['state'],json.dumps(json.loads(row['context'])['task']))
 
 
+# The optional dashboard is embedded so the single-file worker can self-update.
+WEB_UNIT = 'lamai-swarm-web.service'
+WEB_PY = D/'web-env/bin/python'
+WEB_TOKEN = D/'web-token'
+WEB_PORT = D/'web-port'
+WEB_PROJECTS = D/'web-projects.json'
+
+
+def web_projects():
+    return json.loads(WEB_PROJECTS.read_text()) if WEB_PROJECTS.exists() else []
+
+
+def service_state(unit):
+    try:
+        result = sp.run(['systemctl','--user','is-active',unit],capture_output=True,
+                        text=True,timeout=2)
+        return result.stdout.strip() or 'unknown'
+    except (OSError,sp.TimeoutExpired):
+        return 'unknown'
+
+
+def worker_status():
+    with (D/'worker.lock').open('a+') as f:
+        try:
+            fcntl.flock(f,fcntl.LOCK_SH|fcntl.LOCK_NB)
+            return {'state':'idle'}
+        except BlockingIOError:
+            f.seek(0)
+            try:
+                status=json.loads(f.read())
+                status['elapsed_s']=max(0,int(time.time()-status.pop('started')))
+                path=Path('/proc')/str(status['pid'])
+                children=[]
+                with contextlib.suppress(OSError):
+                    children=(path/'task'/path.name/'children').read_text().split()
+                status['children']=[{'pid':int(pid),'name':(Path('/proc')/pid/'comm').read_text().strip()}
+                                    for pid in children if (Path('/proc')/pid/'comm').exists()]
+                return status
+            except (OSError,KeyError,ValueError):
+                return {'state':'busy'}
+
+
+def web_snapshot():
+    with contextlib.closing(sqlite3.connect(D/'queue.sqlite',timeout=4)) as con:
+        con.row_factory=sqlite3.Row
+        jobs=[]
+        for row in con.execute('select id,state,repo,context,base from jobs order by id desc limit 100'):
+            jobs.append(dict(id=row['id'],state=row['state'],project=Path(row['repo']).name,
+                             task=json.loads(row['context'])['task'][:180],base=row['base'][:10]))
+        counts=dict(con.execute('select state,count(*) from jobs group by state'))
+        events=[dict(row) for row in con.execute('select * from events order by id desc limit 50')]
+        delays=[dict(row) for row in con.execute("select job,attempts,datetime(due,'unixepoch') as due from delays")]
+        usage=con.execute("select count(*) from events where outcome='cloud-dispatch' and at>=date('now')").fetchone()[0]
+    memory=Path('/proc/meminfo')
+    available=None
+    if memory.exists():
+        available=next((int(x.split()[1])//1024 for x in memory.read_text().splitlines()
+                        if x.startswith('MemAvailable:')),None)
+    current=worker_status()
+    import hashlib
+    revision=hashlib.sha256((D/'swarm').read_bytes()).hexdigest()[:12]
+    info=dict(utc=time.strftime('%Y-%m-%d %H:%M:%S',time.gmtime()),
+              worker_sha256=revision,python=sys.version.split()[0],
+              load=list(os.getloadavg()),cpu=os.cpu_count(),available_mib=available,
+              free_gib=round(shutil.disk_usage(D).free/2**30,1),
+              task_timer=service_state('lamai-swarm.timer'),
+              update_timer=service_state('lamai-swarm-update.timer'),
+              worker=current['state'],role=current.get('role'),queue=counts,
+              deferred=len(delays),cloud_attempts_today=usage,
+              adaptive=Path('adaptive').exists(),
+              recent=[{k:e[k] for k in ('at','role','outcome','duration_ms')} for e in events[:12]])
+    try:
+        info['route_counts']={r:len(routes(r)) for r in ('developer','planner','reviewer','explorer')}
+    except Exception:
+        info['route_counts']='configuration invalid'
+    return dict(info=info,jobs=jobs,events=events,delays=delays,current=current)
+
+
+def web_app(token):
+    from flask import Flask, request, session, abort, redirect, render_template_string, jsonify
+    import secrets
+    app=Flask(__name__,static_folder=None)
+    app.config.update(SECRET_KEY=secrets.token_bytes(32),MAX_CONTENT_LENGTH=16384,
+                      SESSION_COOKIE_NAME='lamai_swarm',SESSION_COOKIE_HTTPONLY=True,
+                      SESSION_COOKIE_SAMESITE='Strict',TRUSTED_HOSTS=['127.0.0.1','localhost'])
+
+    @app.after_request
+    def headers(res):
+        res.headers['Cache-Control']='no-store'
+        res.headers['X-Content-Type-Options']='nosniff'
+        res.headers['Content-Security-Policy']=("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+                                                "connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
+        return res
+
+    @app.before_request
+    def auth():
+        if request.host.split(':')[0] not in ('127.0.0.1','localhost'): abort(400)
+        if request.method=='POST' and request.headers.get('Origin') not in (None,request.host_url.rstrip('/')):
+            abort(403)
+        if request.path=='/login':
+            return
+        if not session.get('csrf'):
+            if request.path=='/' and request.method=='GET':
+                return redirect('/login')
+            abort(403)
+        if request.method=='POST' and request.form.get('csrf')!=session['csrf']:
+            abort(403)
+
+    @app.route('/login',methods=['GET','POST'])
+    def login():
+        if request.method=='POST':
+            if not secrets.compare_digest(request.form.get('token','').encode(),token.encode()):
+                abort(403)
+            session.clear()
+            session['csrf']=secrets.token_hex(24)
+            return redirect('/')
+        return render_template_string(LOGIN_HTML)
+
+    @app.post('/logout')
+    def logout():
+        session.clear()
+        return redirect('/login')
+
+    @app.get('/')
+    def index():
+        projects=[(index,Path(p).name) for index,p in enumerate(web_projects())]
+        return render_template_string(WEB_HTML,projects=projects,csrf=session['csrf'],
+                                      added=request.args.get('added',type=int))
+
+    @app.get('/app.js')
+    def script():
+        return app.response_class(WEB_JS,mimetype='application/javascript')
+
+    @app.get('/status')
+    def status():
+        return jsonify(web_snapshot())
+
+    @app.get('/job/<int:i>')
+    def details(i):
+        with contextlib.closing(sqlite3.connect(D/'queue.sqlite')) as con:
+            row=con.execute('select state,plan,result from jobs where id=?',(i,)).fetchone()
+        if not row:
+            abort(404)
+        return jsonify(state=row[0],plan=row[1],result=row[2])
+
+    @app.post('/tasks')
+    def submit():
+        projects=web_projects()
+        index=request.form.get('project',type=int)
+        task=request.form.get('task','').strip()
+        paths=request.form.get('files','').split()
+        mode=request.form.get('mode')
+        if (mode not in ('add','explore') or index is None or not 0<=index<len(projects)
+                or not 1<=len(task)<=2000 or not 1<=len(paths)<=12
+                or (paths!=['--auto'] and not all(allowed_path(p) for p in paths))):
+            abort(400,'Choose an authorized project, task and committed files or --auto.')
+        try:
+            result=sp.run([str(D/'swarm'),mode,projects[index],task,*paths],timeout=45,
+                          capture_output=True,text=True)
+        except (OSError,sp.TimeoutExpired):
+            abort(503,'Worker unavailable. Check queue before trying again.')
+        match=re.search(r'^(\d+) (?:queued|exploring) ',result.stdout,re.M)
+        if result.returncode or not match:
+            abort(400,'Could not queue. Check committed file names, task length and secret filters.')
+        return redirect('/?added='+match[1]+'#jobs',303)
+    return app
+
+
+def web_command(args):
+    import secrets
+    action=args[0] if args else 'status'
+    if action=='allow':
+        require_path=Path(args[1]).expanduser().resolve()
+        check(Path(git(require_path,'rev-parse','--show-toplevel').strip()).resolve()==require_path,
+              'Register a Git repository root')
+        projects=web_projects()
+        if str(require_path) not in projects:
+            projects.append(str(require_path))
+            WEB_PROJECTS.write_text(json.dumps(projects))
+        return print('Registered',require_path.name)
+    if action=='token':
+        return print(WEB_TOKEN.read_text().strip())
+    if action=='serve':
+        from waitress import create_server
+        if not WEB_TOKEN.exists():
+            WEB_TOKEN.write_text(secrets.token_urlsafe(32))
+        token=WEB_TOKEN.read_text().strip()
+        check(len(token)>=32,'Invalid dashboard token')
+        port=int(WEB_PORT.read_text()) if WEB_PORT.exists() else 0
+        try:
+            server=create_server(web_app(token),host='127.0.0.1',port=port,threads=4)
+        except OSError:
+            server=create_server(web_app(token),host='127.0.0.1',port=0,threads=4)
+        WEB_PORT.write_text(str(server.effective_port))
+        print('Listening on 127.0.0.1:'+str(server.effective_port),flush=True)
+        return server.run()
+    if action=='enable':
+        if not WEB_PY.exists():
+            sp.run([sys.executable,'-m','venv',str(WEB_PY.parent.parent)],check=True)
+        sp.run([str(WEB_PY),'-m','pip','install','Flask>=3.1,<4','waitress>=3.0.2,<4'],check=True)
+        unit=Path.home()/'.config/systemd/user'/WEB_UNIT
+        unit.parent.mkdir(parents=True,exist_ok=True)
+        marker='# managed by swarm web'
+        check(not unit.exists() or unit.read_text().startswith(marker+'\n'),'Unmanaged unit exists')
+        unit.write_text(marker+"""
+[Unit]
+Description=Swarm local web dashboard
+[Service]
+ExecStart=%h/.local/share/lamai-swarm/web-env/bin/python -I %h/.local/share/lamai-swarm/swarm web serve
+Restart=on-failure
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+[Install]
+WantedBy=default.target
+""")
+        sp.run(['systemctl','--user','daemon-reload'],check=True)
+        sp.run(['systemctl','--user','enable',WEB_UNIT],check=True)
+        sp.run(['systemctl','--user','restart',WEB_UNIT],check=True)
+        for _ in range(50):
+            if WEB_PORT.exists() and service_state(WEB_UNIT)=='active':
+                break
+            time.sleep(.1)
+    elif action=='disable':
+        return sp.run(['systemctl','--user','disable','--now',WEB_UNIT],check=True)
+    elif action!='status':
+        sys.exit('web enable|allow REPO|status|token|disable')
+    print(WEB_UNIT,service_state(WEB_UNIT))
+    if WEB_PORT.exists():
+        port=int(WEB_PORT.read_text())
+        print(f'ssh -N -L 8765:127.0.0.1:{port} {os.environ.get("USER","user")}@{socket.gethostname()}')
+        print('Open http://127.0.0.1:8765 and use swarm web token locally. Never share the token.')
+
+
+WEB_STYLE="""<meta name="viewport" content="width=device-width,initial-scale=1"><title>Swarm · Operations</title>
+<style>
+*{box-sizing:border-box}body{background:#101820;color:#eff4f7;font:15px/1.5 system-ui;margin:0 auto;padding:26px;max-width:1180px}
+header,nav,.row{display:flex;gap:14px;align-items:center;flex-wrap:wrap}header{justify-content:space-between}
+h1{font-size:23px;margin:0}h2{font-size:19px}small,label{color:#abc0d0}b,a{color:#69e0c3}
+nav{margin:24px 0;border-bottom:1px solid #334455;gap:6px}a{text-decoration:none;padding:10px 14px}
+a.active{background:#233948;border-bottom:2px solid #69e0c3}
+article,pre{background:#182733;border:1px solid #304554;padding:18px;border-radius:10px;overflow:auto}
+article{flex:1;min-width:145px}strong{display:block;font:24px monospace;margin-top:8px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.6 monospace}
+input,select,textarea,button{padding:10px;border-radius:6px;font:inherit;border:1px solid #426075;color:inherit;background:#203542}
+label{display:block;margin:16px 0 5px}textarea,select,input{width:100%;max-width:680px;display:block}
+button{cursor:pointer;background:#69e0c3;color:#0a2522;border:none;font-weight:600}button:hover{background:#97f4dc}
+table{width:100%;border-collapse:collapse;text-align:left}td,th{padding:11px;border-bottom:1px solid #304554;vertical-align:top;overflow-wrap:anywhere}th{color:#abc0d0}
+.scroll{overflow:auto}#warning{color:#ffc476}#jobs button{padding:3px 8px}#new button{margin-top:20px}
+</style>"""
+LOGIN_HTML=WEB_STYLE+"""<h1>Swarm / Sign in</h1><form method="post"><label>Local token from <code>swarm web token</code></label>
+<input name="token" type="password" required autofocus><p><button>Sign in</button></p></form>"""
+WEB_HTML=WEB_STYLE+"""<header><h1>Swarm <b>/</b> Operations</h1><small id="clock">Connecting…</small>
+<form action="/logout" method="post"><input type="hidden" name="csrf" value="{{csrf}}"><button>Sign out</button></form></header>
+<nav>{% for key,name in [('overview','Overview'),('process','Processes'),('jobs','Jobs'),('new','New task'),('diagnostics','Diagnostics')] %}<a href="#{{key}}">{{name}}</a>{% endfor %}</nav>
+<div id="warning"></div>
+<section id="overview"><div id="cards" class="row"></div><h2>Queue</h2><div id="counts" class="row"></div><h2>Services</h2><pre id="services"></pre></section>
+<section hidden id="process"><h2>Active worker and child processes</h2><pre id="active"></pre><h2>Deferred jobs</h2><div class="scroll" id="wait"></div><h2>Recent activity · UTC</h2><div class="scroll" id="events"></div></section>
+<section hidden id="jobs">{% if added %}<b>Queued job #{{added}}</b>{% endif %}<h2>Latest 100 jobs</h2><div id="list" class="scroll"></div><pre id="detail">Select a job ID to read its plan, report or diff.</pre></section>
+<section hidden id="new"><h2>Queue a task</h2>{% if projects %}<form method="post" action="/tasks">
+<input type="hidden" name="csrf" value="{{csrf}}"><label>Registered project</label><select name="project">{% for index,name in projects %}<option value="{{index}}">{{name}}</option>{% endfor %}</select>
+<label>Workflow</label><select name="mode"><option value="explore">Explore · read-only report</option><option value="add">Develop · plan requires CLI approval</option></select>
+<label>Task</label><textarea rows="4" name="task" maxlength="2000" required></textarea>
+<label>Committed paths separated by spaces, or --auto for discovery</label><input name="files" placeholder="README.md" required>
+<p>Use nonsecret files only. Configured inference routes may receive the selected content.</p><button>Queue task</button></form>
+{% else %}Register a repository via SSH using <code>swarm web allow /absolute/project/path</code>, then reload.{% endif %}</section>
+<section hidden id="diagnostics"><h2>Shareable diagnostic summary</h2><p>Review before sharing. Excludes task text, project names, credentials, endpoint names and source files.</p>
+<button id="copy">Copy diagnostics</button><pre id="report"></pre></section>
+<script src="/app.js"></script>"""
+WEB_JS=r"""
+const el=id=>document.getElementById(id);
+function tabs(){
+ let id=location.hash.slice(1);
+ if(!document.querySelector('section[id="'+CSS.escape(id)+'"]')) id='overview';
+ document.querySelectorAll('section').forEach(e=>e.hidden=e.id!==id);
+ document.querySelectorAll('nav a').forEach(e=>e.classList.toggle('active',e.hash==='#'+id));
+}
+window.onhashchange=tabs; tabs();
+function add(p,tag,v){const n=document.createElement(tag); n.textContent=v??'—'; p.append(n); return n}
+function cards(id,obj){
+ const box=el(id);box.replaceChildren();
+ for(const [k,v] of Object.entries(obj)){const a=add(box,'article','');add(a,'small',k);add(a,'strong',v)}
+}
+async function get(path){
+ const r=await fetch(path,{cache:'no-store'});
+ if(r.status===403)location.assign('/login');
+ if(!r.ok)throw Error('Refresh failed');return r.json()
+}
+function table(id,rows,keys){
+ const box=el(id);box.replaceChildren();
+ if(!rows.length){box.textContent='None';return}
+ const t=add(box,'table',''),h=add(t,'tr',''); keys.forEach(k=>add(h,'th',k));
+ for(const row of rows){
+  const tr=add(t,'tr','');
+  for(const k of keys){
+   if(id==='list'&&k==='id')add(add(tr,'td',''),'button','#'+row.id).onclick=async()=>{
+    const d=await get('/job/'+row.id);el('detail').textContent=['#'+row.id+' '+d.state,d.plan,d.result].join('\\n');el('detail').scrollIntoView()
+   };else add(tr,'td',row[k]);
+  }
+ }
+}
+async function refresh(){
+ try{
+  const {info:i,current:c,jobs,delays,events}=await get('/status');
+  el('clock').textContent=i.utc+' UTC · refresh 5s';
+  el('warning').textContent=i.task_timer==='active'?'':'Task timer inactive or unknown. Use swarm run via SSH to advance the queue.';
+  cards('cards',{'Worker':i.worker,'Load · 1m':i.load[0].toFixed(2),'RAM free · MiB':i.available_mib,'Disk free · GiB':i.free_gib});
+  cards('counts',i.queue);
+  el('services').textContent='Task timer   '+i.task_timer+'\\nAuto-update  '+i.update_timer+'\\nCloud calls  '+i.cloud_attempts_today+' today';
+  el('active').textContent=JSON.stringify(c,null,2);
+  table('wait',delays,['job','attempts','due']);table('events',events,['at','job','role','backend','outcome','duration_ms']);
+  table('list',jobs,['id','state','project','task','base']);
+  el('report').textContent=JSON.stringify(i,null,2);
+ }catch(e){el('warning').textContent='Dashboard disconnected. Retrying…'}
+ finally{setTimeout(refresh,5000)}
+}
+el('copy').onclick=async()=>{try{await navigator.clipboard.writeText(el('report').textContent);el('copy').textContent='Copied'}catch{window.getSelection().selectAllChildren(el('report'));el('copy').textContent='Press Ctrl+C'}};
+refresh();
+"""
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
     if cmd in ('profile','remember','memory','forget'): return project_command(cmd,a)
     if cmd=='update':
         os.execv(sys.executable,[sys.executable,'-I',str(D/'update.py'),*a])
+    if cmd=='web': return web_command(a)
     if cmd=='learn': return learn(a)
     if cmd=='audit': return audit_command(a)
     if cmd=='briefing': return briefing()
@@ -1147,6 +1482,7 @@ def main(args):
     print('profile REPO /absolute/file ... | remember REPO "decision" | memory REPO | forget REPO NOTE_ID')
     print('update [check|apply|enable|disable|status|rollback] [--pr NUMBER]')
     print('discover REPO "task" | add/explore REPO "task" --auto')
+    print('web enable|allow REPO|status|token|disable')
     print('learn ID accept|reject "practice"')
     print('audit [daily REPO task FILE ... | remove ID] | briefing')
     print('split ID | children ID')
