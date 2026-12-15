@@ -68,3 +68,7 @@ Local URLs must expose an unauthenticated models list. Omit url to reuse a named
 ## Observability
 
 `swarm history ID` lists UTC state changes, review verdicts, inference attempts and QA timings from this upgrade onward. `swarm metrics` aggregates timed attempts by role, backend and outcome, including retries. A response means transport success only. Elapsed time includes endpoint checks and Pi startup. Events contain no prompts or model replies. The jobs table still holds snapshots. Text mode does not provide authoritative billing or token counts.
+
+## Bounded verification
+
+Run `swarm verify 3` for Docker QA followed by a fresh review. A failed test or blocking verdict exits nonzero. Use `swarm verify 3 --repairs 2` to allow at most two speculative attempts per invocation. Repairs may send the last 2,000 characters of failing unittest output to the repair route. Use only nonsecret fixtures. Critical findings, invalid responses and infrastructure errors stop the loop. Candidates cannot edit test modules and must pass both stages. A successful candidate is saved as a private patch after checking it against the current worktree. Inspect the printed file and use `git apply /absolute/path.patch` from that worktree if satisfied. Rerun verification after applying. No automatic changes to the worktree, commits or publishing.

@@ -86,3 +86,9 @@ ANSWER='{"findings":[{"severity":"minor","description":"wording"}]}' "$s" review
 ANSWER='{"findings":[{"severity":"critical","description":"data loss"}]}' "$s" review 1 | grep human_review
 "$s" history 1 | grep '"outcome": "human_review"'
 "$s" metrics | grep '"outcome": "pass"'
+# A broken source file must be repaired in memory, never over the user's edits.
+FIRST='[{"path":"module.py","old":"3","new":"2"}]' ANSWER='{"findings":[]}' "$s" verify 3 --repairs 1
+grep -qx 'value = 3' "$HOME"/repo-lamai-job-3-*/module.py
+grep -q '^+value = 2' "$HOME"/.local/share/lamai-swarm/job-3-*.patch
+if ANSWER='[]' "$s" verify 3 --repairs 3; then exit 1; fi
+if ANSWER='[{"path":"test_module.py","old":"2","new":"3"}]' "$s" verify 3 --repairs 1; then exit 1; fi
