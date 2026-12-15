@@ -102,3 +102,10 @@ echo 'Prefer unittest' > "$HOME/guide.md"
 "$s" show 4 | grep 'Prefer unittest'
 test "$("$s" memory "$r")" = '{}'
 "$s" cancel 4
+"$s" explore "$r" 'What could improve?' module.py
+if ANSWER='{"summary":"Idea","evidence":[{"path":"module.py","quote":"missing"}],"uncertainties":[],"experiments":["benchmark"]}' "$s" run; then exit 1; fi
+"$s" retry 5
+ANSWER='{"summary":"Idea","evidence":[{"path":"module.py","quote":"value = 1"}],"uncertainties":[],"experiments":["benchmark"]}' "$s" run
+"$s" show 5 | grep benchmark
+if "$s" approve 5; then exit 1; fi
+if "$s" replan 5; then exit 1; fi
