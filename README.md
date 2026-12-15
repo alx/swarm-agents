@@ -220,3 +220,5 @@ Select a pending job in Jobs to approve its plan, cancel it or request revisions
 Routing can reorder existing backend aliases and toggle adaptive routing. Register new URLs and credential references over SSH with swarm fallback add.
 
 After swarm probe and ./install.sh --enable-timer, use swarm automation status|pause|resume or Automation in the console. Pause persists by disabling the managed task timer. Active runs and update checks continue.
+
+swarm stats and Performance summarize the latest 2,000 timed attempts by role and backend. The nearest-rank p95 includes failures. Response rates measure transport reliability separately from verdicts.

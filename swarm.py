@@ -1120,6 +1120,26 @@ def decision_key(row):
         return hashlib.sha256(json.dumps(list(row)).encode()).hexdigest()
 
 
+def performance():
+    groups={}
+    with contextlib.closing(sqlite3.connect(D/'queue.sqlite')) as con:
+        for role,name,outcome,ms in con.execute(
+                'select role,backend,outcome,duration_ms from events '
+                'where duration_ms is not null order by id desc limit 2000'):
+            times,errors=groups.setdefault((role,name),([],[]))
+            times.append(ms)
+            if outcome not in ('response','pass','ready'):
+                errors.append(outcome)
+    rows=[]
+    for (role,name),(times,errors) in sorted(groups.items()):
+        n=len(times)
+        rows.append(dict(role=role,backend=name,attempts=n,failed=len(errors),
+                         success_pct=round(100*(n-len(errors))/n,1),
+                         avg_ms=round(sum(times)/n),p95_ms=sorted(times)[(95*n-1)//100],
+                         last_error=errors[0] if errors else None))
+    return rows
+
+
 def web_snapshot():
     with contextlib.closing(sqlite3.connect(D/'queue.sqlite',timeout=4)) as con:
         con.row_factory=sqlite3.Row
@@ -1254,6 +1274,10 @@ def web_app(token):
         except (ValueError,sp.SubprocessError,OSError):
             abort(409,'Change refused or worker busy. Refresh and retry.')
         return redirect('/#'+tab,303)
+
+    @app.get('/performance')
+    def stats():
+        return jsonify(performance())
 
     @app.get('/routing')
     def route_summary():
@@ -1423,7 +1447,7 @@ LOGIN_HTML=WEB_STYLE+"""<h1>Swarm / Sign in</h1><form method="post"><label>Local
 <input name="token" type="password" required autofocus><p><button>Sign in</button></p></form>"""
 WEB_HTML=WEB_STYLE+"""<header><h1>Swarm <b>/</b> Operations</h1><small id="clock">Connecting…</small>
 <form action="/logout" method="post"><input type="hidden" name="csrf" value="{{csrf}}"><button>Sign out</button></form></header>
-<nav>{% for key,name in [('overview','Overview'),('process','Processes'),('jobs','Jobs'),('new','New task'),('deploy', 'Deployments'),('live', 'Backends'),('routing', 'Routing'),('automation', 'Automation'),('diagnostics','Diagnostics')] %}<a href="#{{key}}">{{name}}</a>{% endfor %}</nav>
+<nav>{% for key,name in [('overview','Overview'),('process','Processes'),('jobs','Jobs'),('new','New task'),('deploy', 'Deployments'),('live', 'Backends'),('routing', 'Routing'),('automation', 'Automation'),('stats', 'Performance'),('diagnostics','Diagnostics')] %}<a href="#{{key}}">{{name}}</a>{% endfor %}</nav>
 <div id="warning"></div>
 <section id="overview"><div id="cards" class="row"></div><h2>Queue</h2><div id="counts" class="row"></div><h2>Services</h2><pre id="services"></pre></section>
 <section hidden id="process"><h2>Active worker and child processes</h2><pre id="active"></pre><h2>Deferred jobs</h2><div class="scroll" id="wait"></div><h2>Recent activity · UTC</h2><div class="scroll" id="events"></div></section>
@@ -1454,6 +1478,7 @@ WEB_HTML=WEB_STYLE+"""<header><h1>Swarm <b>/</b> Operations</h1><small id="clock
 <p>First setup via SSH in the repository: swarm probe &amp;&amp; ./install.sh --enable-timer</p>
 <form action="/automation" method="post"><input type="hidden" name="csrf" value="{{csrf}}">
 <button name="action" value="pause">Pause scheduling</button><button name="action" value="resume">Resume scheduling</button></form></section>
+<section hidden id="stats"><h2>Performance</h2><p>Last 2,000 timed attempts. Success counts model responses, passing QA or READY benchmarks. A response can contain incorrect code.</p><div class="scroll" id="perf"></div></section>
 <section hidden id="diagnostics"><h2>Shareable diagnostic summary</h2><p>Review before sharing. Excludes task text, project names, credentials, endpoint names and source files.</p>
 <button id="copy">Copy diagnostics</button><pre id="report"></pre></section>
 <script src="/app.js"></script>"""
@@ -1508,6 +1533,7 @@ async function refresh(){
   if(!el('live').hidden) get('/backends').then(rows=>table('models',rows,['provider','model','roles','state','ms'])).catch(()=>el('models').textContent='Monitor unavailable');
   if(!el('routing').hidden) el('orders').textContent=JSON.stringify({...await get('/routing'),adaptive:i.adaptive},null,2);
   el('timer').textContent='Task timer · '+i.task_timer;
+  if(!el('stats').hidden) table('perf',await get('/performance'),['role','backend','attempts','failed','success_pct','avg_ms','p95_ms','last_error']);
   el('report').textContent=JSON.stringify(i,null,2);
  }catch(e){el('warning').textContent='Dashboard disconnected. Retrying…'}
  finally{setTimeout(refresh,5000)}
@@ -1537,6 +1563,7 @@ def main(args):
     if cmd=='fallback': return manage_routes(a)
     if cmd=='dashboard': return dashboard()
     if cmd=='history': return history(int(a[0]))
+    if cmd=='stats': return print(json.dumps(performance(),indent=2))
     if cmd=='metrics': return metrics()
     if cmd=='workers': return workers(a[0] if a else 'developer')
     if cmd=='probe':
@@ -1657,7 +1684,7 @@ def main(args):
     print('split ID | children ID')
     print('research "question" URL [URL ...]')
     print('health | benchmark [ROLE] [--cloud] | adaptive [on|off]')
-    print('cloud [LIMIT|unlimited] | fallback [add|order|remove] | dashboard | history ID | metrics | workers [role] | probe | add/explore REPO "task" FILE ... | list | run (one step) | show ID | replan ID | approve ID | retry ID | cancel ID')
+    print('cloud [LIMIT|unlimited] | fallback [add|order|remove] | dashboard | history ID | metrics | stats | workers [role] | probe | add/explore REPO "task" FILE ... | list | run (one step) | show ID | replan ID | approve ID | retry ID | cancel ID')
     print('verify ID [--repairs 0..2] | feedback ID "instructions" | diff ID | qa ID | review ID')
     print('Optional after manual tests and commit: draft ID BASE_BRANCH --push')
     print('Use trusted repos and nonsecret committed files only. Review and test in the printed worktree. No auto-commit or push.')
