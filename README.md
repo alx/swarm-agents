@@ -312,3 +312,5 @@ Rollback in order: bash fami-start.sh --ornith on fami-1, then bash fami-connect
 Heartbeat checks local models every minute. The Inkling service maintains a loopback-only SSH tunnel from lamai270 to fami. Enable it after verifying SSH key login. Units run under the user manager and start on login. Restart heartbeat after worker updates.
 
 Local routes reserve 2,560 tokens for instructions and output and estimate one token per UTF-8 input byte. This deliberately conservative estimate can skip prompts that would fit. If no window is advertised the default is 8,192. Existing cloud routing and spending policies apply to fallback calls.
+
+Processes polls the active parallel slots every five seconds. Each row identifies the job, current role, attempted backend and elapsed seconds for the stage.
