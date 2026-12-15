@@ -5,6 +5,15 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path.startswith('/down'):
+            self.send_response(503)
+            self.end_headers()
+            return
+        if self.path.startswith('/invalid'):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'private-response')
+            return
         self.send_response(200)
         self.end_headers()
         self.wfile.write(b'{"data":[{"id":"ok"},{"id":"broken"},{"id":"slow"}]}')
@@ -20,7 +29,8 @@ with tempfile.TemporaryDirectory() as tmp:
     pi=Path(tmp)/'pi'
     pi.write_text("""#!/bin/sh
 case "$*" in
-  *"--model broken "*) exit 7;;
+  *"--model broken "*) echo private-stderr >&2; exit 7;;
+  *"--model ok "*) echo "${MOCK_REPLY-READY}";;
   *"--model slow "*) exec sleep 4;;
   *) echo READY;;
 esac
@@ -36,6 +46,17 @@ esac
         return subprocess.run(['python3','-I','swarm.py','probe'],capture_output=True,text=True,timeout=10)
     r=probe(['offline','missing','broken','slow','ok'])
     assert r.returncode==0 and r.stderr.count('unavailable')==4 and 'gpu/ok selected' in r.stderr,r
+    assert 'advertised IDs: ok, broken, slow' in r.stderr and 'Pi exited with code 7' in r.stderr,r
+    assert 'private-stderr' not in r.stderr
+    for name,msg in [('down','HTTP 503'),('invalid','not valid JSON')]:
+        backends[name]=dict(backends['ok'],url=backends['ok']['url'].replace('/v1','/'+name))
+        result=probe([name])
+        assert msg in result.stderr and 'private-response' not in result.stderr,result
+    for value, msg in [('', 'empty stdout'),('private-model-output','did not return READY')]:
+        os.environ['MOCK_REPLY']=value
+        result=probe(['ok'])
+        assert msg in result.stderr and 'private-model-output' not in result.stderr,result
+    del os.environ['MOCK_REPLY']
     assert probe(['ok','broken']).stderr.count('unavailable')==0
     assert probe(['missing','broken']).returncode!=0
     assert not (d/'probe-qwen4-ok').exists()
