@@ -71,3 +71,9 @@ with tempfile.TemporaryDirectory() as home:
     assert s.specialize('developer','task')=='task'
     reject(lambda:s.specialist(['../invalid']))
 
+
+    assert len(s.distinct_jobs([{'repo':'a'},{'repo':'a'},{'repo':'b'}],2))==2
+    reject(lambda:s.parallel(['6']))
+    with s.endpoint_slot({'host':'fami-1'}):
+        with s.endpoint_slot({'host':'uncanny'}): pass
+

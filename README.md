@@ -250,3 +250,9 @@ Enable to defer swarm run, including manual steps, below 2 GiB available memory 
 `specialist ROLE [set "instructions"|reset]`
 
 Profiles apply to planner, developer, explorer, reviewer and repair. Use swarm fallback order ROLE ALIAS ... to pair instructions with preferred models. Skills do not grant new execution permissions.
+
+### parallel
+
+`parallel [1..4]`
+
+The default is one step. With parallel 2 or higher, each invocation handles one job per distinct repository from the first 100 eligible rows. Local calls serialize per configured host string. All cloud calls share one slot. Configure distinct role orders for separate GPUs. Use consistent host names. Parallel mode is Linux CLI only.
