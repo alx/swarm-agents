@@ -759,6 +759,30 @@ db.execute("""create table if not exists notes(
     at text default current_timestamp)""")
 
 
+def learn(args):
+    check(len(args)==3 and args[1] in ('accept','reject'),
+          'learn ID accept|reject "specific practice"')
+    lock()
+    job=db.execute('select * from jobs where id=?',(int(args[0]),)).fetchone()
+    check(job and job['base'] and job['state'] in
+          ('awaiting-approval','cancelled','review','report','draft','delegated'),
+          'Use a project proposal, report, or completed job')
+    practice=args[2].strip()
+    check(4<=len(practice)<=400,'Specify the practice in 4-400 characters')
+    safe(practice)
+    stance='Prefer' if args[1]=='accept' else 'Avoid'
+    lesson=f"{stance}: {practice} (user feedback on job {job['id']}, {job['base'][:10]})"
+    with db:
+        cursor=db.execute('insert into notes(repo,note) select ?,? where not exists '
+                          '(select 1 from notes where repo=? and note=?)',
+                          (job['repo'],lesson,job['repo'],lesson))
+    if cursor.rowcount:
+        record('learning',args[1],job=job['id'])
+        print('Saved project note',cursor.lastrowid)
+    else:
+        print('Already learned')
+
+
 def project_context(repo):
     row = db.execute('select profile from projects where repo=?',(str(repo),)).fetchone()
     notes = db.execute('select note from notes where repo=? order by id desc limit 10',
@@ -1003,6 +1027,7 @@ def main(args):
     if cmd in ('profile','remember','memory','forget'): return project_command(cmd,a)
     if cmd=='update':
         os.execv(sys.executable,[sys.executable,'-I',str(D/'update.py'),*a])
+    if cmd=='learn': return learn(a)
     if cmd=='audit': return audit_command(a)
     if cmd=='briefing': return briefing()
     if cmd=='children': return children(int(a[0]))
@@ -1122,6 +1147,7 @@ def main(args):
     print('profile REPO /absolute/file ... | remember REPO "decision" | memory REPO | forget REPO NOTE_ID')
     print('update [check|apply|enable|disable|status|rollback] [--pr NUMBER]')
     print('discover REPO "task" | add/explore REPO "task" --auto')
+    print('learn ID accept|reject "practice"')
     print('audit [daily REPO task FILE ... | remove ID] | briefing')
     print('split ID | children ID')
     print('research "question" URL [URL ...]')
