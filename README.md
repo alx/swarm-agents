@@ -143,3 +143,7 @@ Preview with `swarm discover "$PWD" "check programme metrics"`. Queue with `swar
 ## Web research
 
 `swarm research "Compare published claims" https://example.org/article` snapshots one to three explicit public HTTPS pages using curl and queues a read-only explorer report. Run the worker and inspect the report for URL and quote evidence. No search engine, browser session, redirects, model-selected URLs or credentials. Public IPv4 only, no query strings, maximum 512 KiB per page and 10,000 normalized characters per excerpt. Source text is untrusted and may reach configured inference providers. The worker verifies quoted text against the saved excerpt, not the underlying claim.
+
+## Delegation
+
+Use `swarm split ID` instead of approving a pending proposal to delegate 2–5 independent tasks. Inspect `swarm children ID`. The parent becomes delegated. Children inherit the original commit and a subset of selected files. Each development child needs fresh human approval. Overlapping developer paths and recursive splits are rejected. Research children produce reports only. Jobs run serially. Cancellation and merging are per child.
