@@ -97,3 +97,15 @@ with tempfile.TemporaryDirectory() as home:
         reject(lambda:s.issue([home,'3','sample.py']))
         assert s.db.execute('select state from jobs order by id desc').fetchone()[0]=='exploring'
 
+
+    with patch.object(s,'lock'),patch.object(s,'git',side_effect=fixture_git):
+        s.campaign(['create','weekly-check','Inspect charts',home,'sample.py'])
+        s.campaign(['pause','weekly-check'])
+        s.enqueue_audits()
+        assert s.db.execute('select last_job from audits').fetchone()[0] is None
+        s.campaign(['resume','weekly-check'])
+        s.enqueue_audits()
+        assert s.db.execute('select last_job from audits').fetchone()[0]
+        s.campaign(['remove','weekly-check'])
+        assert not s.db.execute('select * from audits').fetchall()
+
