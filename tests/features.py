@@ -77,3 +77,14 @@ with tempfile.TemporaryDirectory() as home:
     with s.endpoint_slot({'host':'fami-1'}):
         with s.endpoint_slot({'host':'uncanny'}): pass
 
+
+    bp=s.D/'budget.json'
+    bp.write_text('[10,6]')
+    command=[]
+    rid=s.reserve_cloud(route,command)
+    reject(lambda:s.reserve_cloud(route,[]))
+    msg=dict(role='assistant',content=[dict(type='text',text='READY')],usage=dict(totalTokens=50,cost=dict(total=.12)))
+    assert s.metered_answer(json.dumps(dict(type='message_end',message=msg)),rid)=='READY'
+    assert tuple(s.db.execute('select tokens,cents from spend').fetchone())==(50,12)
+    bp.unlink()
+

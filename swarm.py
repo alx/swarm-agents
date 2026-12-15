@@ -214,11 +214,12 @@ def backend(spec, prompt=None, role='probe'):
         env=dict(os.environ,PI_CODING_AGENT_DIR=str(agent),PI_SKIP_VERSION_CHECK='1')
         if cloud:
             # The worker lock serializes the allowance check and dispatch.
+            reservation=reserve_cloud(spec,a)
             record(role,'cloud-dispatch',describe(spec))
         r=sp.run(a,input=prompt,text=True,cwd=tmp,env=env,capture_output=True,timeout=spec.get("timeout",180))
         require_backend(r.returncode==0, f'Pi exited with code {r.returncode}')
         require_backend(r.stdout.strip(), 'Pi returned empty stdout')
-        return r.stdout.strip()
+        return metered_answer(r.stdout,reservation) if cloud else r.stdout.strip()
 
 FAILURES = (OSError, sp.SubprocessError, ValueError, KeyError, TypeError, AttributeError,
             http.client.HTTPException)
@@ -1662,11 +1663,12 @@ def native_pi(spec,prompt,role):
                  '--no-context-files','--no-prompt-templates','--no-tools',
                  '--provider',provider,'--model',spec['model'],'--system-prompt',
                  'Only transform the supplied data. No tools or execution. Follow the exact output schema.']
+        reservation=reserve_cloud(spec,command)
         record(role,'cloud-dispatch',describe(spec))
         r=sp.run(command,cwd=tmp,input=prompt,text=True,capture_output=True,timeout=180,
                  env=dict(os.environ,PI_CODING_AGENT_DIR=str(agent),PI_SKIP_VERSION_CHECK='1'))
         require_backend(r.returncode==0 and r.stdout.strip(),'Native Pi dispatch failed')
-        return r.stdout.strip()
+        return metered_answer(r.stdout,reservation)
 
 
 def providers(args):
@@ -1800,6 +1802,59 @@ def parallel_jobs(rows):
     check(not failed,'Some queue steps failed. Inspect swarm list and history.')
 
 
+db.execute("create table if not exists spend(id integer primary key,day text default (date('now')),backend text,cents integer,tokens integer,reported_usd real)")
+
+
+def reserve_cloud(spec,command):
+    path=D/'budget.json'
+    if not path.exists(): return None
+    limit,reserve=json.loads(path.read_text())
+    with db:
+        db.execute('begin immediate')
+        spent=db.execute("select coalesce(sum(cents),0) from spend where day=date('now')").fetchone()[0]
+        require_backend(spent+reserve<=limit,'Cloud reservation budget exhausted')
+        row=db.execute('insert into spend(backend,cents) values(?,?)',(describe(spec),reserve))
+    command.extend(['--mode','json'])
+    return row.lastrowid
+
+
+def metered_answer(raw,reservation):
+    if reservation is None: return raw.strip()
+    import math
+    answers=[]
+    for line in raw.splitlines():
+        event=json.loads(line)
+        if event.get('type')=='message_end' and event['message']['role']=='assistant':
+            answers.append(event['message'])
+    require_backend(bool(answers),'No assistant event in Pi stream')
+    message=answers[-1]
+    require_backend(message.get('stopReason') not in ('error','aborted'),'Pi response failed')
+    text=''.join(c['text'] for c in message['content'] if c['type']=='text').strip()
+    require_backend(bool(text),'Empty Pi answer')
+    usage=[m.get('usage',{}) for m in answers]
+    tokens=sum(u['totalTokens'] for u in usage) if all(type(u.get('totalTokens')) is int for u in usage) else None
+    costs=[u.get('cost',{}).get('total') for u in usage]
+    usd=sum(costs) if all(isinstance(v,(float,int)) and math.isfinite(v) and v>=0 for v in costs) else None
+    with db:
+        db.execute('update spend set tokens=?,reported_usd=?,cents=max(cents,?) where id=?',
+                   (tokens,usd,math.ceil((usd or 0)*100),reservation))
+    return text
+
+
+def budget(args):
+    p=D/'budget.json'
+    if args:
+        lock()
+        if args==['off']: p.unlink(missing_ok=True)
+        else:
+            check(len(args)==2 and all(re.fullmatch('[0-9]{1,8}',x) for x in args)
+                  and int(args[1])>0,'Expected daily cents and positive reservation')
+            p.write_text(json.dumps(list(map(int,args))))
+    print('UTC daily cap and reservation (cents)',p.read_text() if p.exists() else 'off')
+    for row in db.execute("select backend,count(*) calls,sum(cents) charged_cents,sum(tokens) known_tokens,count(*)-count(tokens) unknown_usage,sum(reported_usd) reported_usd from spend where day=date('now') group by backend"):
+        print(json.dumps(dict(row)))
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -1820,6 +1875,7 @@ def main(args):
     if cmd=='pressure': return pressure(a)
     if cmd=='specialist': return specialist(a)
     if cmd=='parallel': return parallel(a)
+    if cmd=='budget': return budget(a)
     if cmd=='health': return health()
     if cmd=='adaptive': return adaptive(a)
     if cmd=='cloud': return cloud_command(a)
@@ -1945,6 +2001,7 @@ def main(args):
     print('pressure [on|off]')
     print('specialist ROLE [set "instructions"|reset]')
     print('parallel [1..4]')
+    print('budget [DAILY_CENTS RESERVE_CENTS|off]')
     print('automation status|pause|resume')
     print('web enable|allow REPO|status|token|disable')
     print('learn ID accept|reject "practice"')

@@ -256,3 +256,9 @@ Profiles apply to planner, developer, explorer, reviewer and repair. Use swarm f
 `parallel [1..4]`
 
 The default is one step. With parallel 2 or higher, each invocation handles one job per distinct repository from the first 100 eligible rows. Local calls serialize per configured host string. All cloud calls share one slot. Configure distinct role orders for separate GPUs. Use consistent host names. Parallel mode is Linux CLI only.
+
+### budget
+
+`budget [DAILY_CENTS RESERVE_CENTS|off]`
+
+Opt in with swarm budget 100 10 for a daily USD 1 reservation budget and 10 cents per attempt. Requires Pi JSON mode. The larger of the reservation and rounded Pi-reported cost counts, including reservations for failed calls. Unknown usage stays unknown. Actual charges can exceed reservations and Pi prices may be stale or zero. Set provider-side caps for strict spending control. The separate cloud dispatch limit still applies.
