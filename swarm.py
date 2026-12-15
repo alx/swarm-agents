@@ -966,11 +966,11 @@ def manage_routes(args,already_locked=False):
         check((provider,model) in pi_catalog(),'Unknown Pi model')
         pi_auth(provider)
         backends[alias]=dict(provider=provider,model=model,host='native',port=443,cloud=True,native=True)
-    elif action in ('add','register'):
+    elif action in ('add','register','replace'):
         check(len(rest) in (3,5), 'fallback add NAME BASE_URL MODEL [--key-env VARIABLE]')
         name, url, model = rest[:3]
-        check(re.fullmatch(r'[a-zA-Z][a-zA-Z0-9_-]*',name) and name not in backends,
-              'Choose a new backend name')
+        check(re.fullmatch(r'[a-zA-Z][a-zA-Z0-9_-]*',name) and (name not in backends if action!='replace' else name in backends and not backends[name].get('cloud')),
+              'Choose a new alias or replace an existing local node')
         check(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:/-]*',model),'Invalid model ID')
         u = urlsplit(url)
         check(u.hostname and u.scheme in ('http','https') and u.username is None
@@ -982,9 +982,13 @@ def manage_routes(args,already_locked=False):
             check(rest[3]=='--key-env' and re.fullmatch('[A-Z_][A-Z0-9_]*',rest[4])
                   and u.scheme=='https','Cloud routes require HTTPS and --key-env VARIABLE')
             spec.update(cloud=True,key_env=rest[4])
-        if action=='register':
+        if action in ('register','replace'):
             check(not spec.get('cloud'),'Register only local nodes')
             backend(spec)
+            if action=='replace':
+                answer=backend(spec,'Reply with just the word READY','probe')
+                check(answer=='READY','Direct Pi probe failed. Existing route retained.')
+                print('Direct Pi probe passed for',describe(spec))
         else:
             config['default'].append(name)
         backends[name] = spec
@@ -2062,8 +2066,8 @@ def ping_nodes():
 
 
 def nodes(args):
-    if len(args)==4 and args[0]=='register':
-        manage_routes(['register',*args[1:]])
+    if len(args)==4 and args[0] in ('register','replace'):
+        manage_routes(args)
         args=['ping']
     check(args in ([],['status'],['ping'],['watch']),'nodes register NAME BASE_URL MODEL | status | ping | watch')
     while True:
@@ -2229,7 +2233,7 @@ def main(args):
     print('campaign [create NAME "task" REPO FILE [REPO FILE ...] | pause|resume|remove NAME]')
     print('independent [on|off]')
     print('calibrate ROLE [--apply]')
-    print('nodes [register NAME BASE_URL MODEL | ping | watch | status]')
+    print('nodes [register|replace NAME BASE_URL MODEL | ping | watch | status]')
     print('automation status|pause|resume')
     print('web enable|allow REPO|status|token|disable')
     print('learn ID accept|reject "practice"')

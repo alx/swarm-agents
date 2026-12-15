@@ -144,3 +144,12 @@ esac
     result=cli('run')
     assert result.returncode==0,result
     assert db.execute("select count(*) from jobs where state='awaiting-approval'").fetchone()[0]==2
+
+    before=path.read_text()
+    assert cli('nodes','replace','lab',backends['ok']['url'],'broken').returncode!=0
+    assert path.read_text()==before
+    os.environ['MOCK_REPLY']='READY'
+    assert cli('nodes','replace','lab',backends['ok']['url']+'/next','ok').returncode==0
+    final=json.loads(path.read_text())
+    assert final['backends']['lab']['url'].endswith('/next')
+    for key in ('roles','default'): assert final[key]==json.loads(before)[key]
