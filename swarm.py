@@ -457,8 +457,74 @@ def defer(job):
           file=sys.stderr)
 
 
+db.execute("""create table if not exists audits(
+    id integer primary key, repo text, task text, files text, due integer, last_job integer)""")
+
+
+def audit_command(args):
+    if not args:
+        for row in db.execute('select * from audits'):
+            print(json.dumps(dict(row)))
+        return
+    lock()
+    if args[0]=='remove':
+        with db:
+            db.execute('delete from audits where id=?',(int(args[1]),))
+        return
+    check(len(args)>=4 and args[0]=='daily','audit daily REPO "task" FILE ...')
+    repo=Path(args[1]).resolve()
+    check(Path(git(repo,'rev-parse','--show-toplevel').strip()).resolve()==repo,'Use repo root')
+    safe(args[2])
+    check(all(allowed_path(p) for p in args[3:]),'Unsafe path')
+    with db:
+        cur=db.execute('insert into audits(repo,task,files,due) values(?,?,?,0)',
+                       (str(repo),args[2],json.dumps(args[3:])))
+    print('Audit',cur.lastrowid,'due next run')
+
+
+def enqueue_audits():
+    now=int(time.time())
+    for row in db.execute('select * from audits where due<=?',(now,)).fetchall():
+        previous=db.execute('select state from jobs where id=?',(row['last_job'],)).fetchone()
+        if previous and previous[0] in ('exploring','paused-exploring'):
+            continue
+        try:
+            repo=row['repo']
+            base=git(repo,'rev-parse','HEAD').strip()
+            files={}
+            for name in json.loads(row['files']):
+                check(allowed_path(name) and git(repo,'ls-tree',base,'--',name).startswith('100')
+                      and int(git(repo,'cat-file','-s',base+':'+name))<32000,'Invalid audit file')
+                files[name]=git(repo,'show',base+':'+name)
+                check('\0' not in files[name],'Binary audit file')
+            ctx=json.dumps(dict(task=row['task'],files=files,project=project_context(repo),
+                                audit=row['id']),ensure_ascii=False)
+            safe(ctx)
+        except (ValueError,OSError,sp.SubprocessError):
+            with db:
+                db.execute('update audits set due=? where id=?',(now+3600,row['id']))
+            record('audit','snapshot-failed-'+str(row['id']))
+            continue
+        with db:
+            cursor=db.execute("insert into jobs(repo,base,state,context) values(?,?,'exploring',?)",
+                              (repo,base,ctx))
+            db.execute('update audits set due=?,last_job=? where id=?',
+                       (now+86400,cursor.lastrowid,row['id']))
+        record('audit','scheduled',job=cursor.lastrowid)
+
+
+def briefing():
+    dashboard()
+    print('Reports completed in the past 24 hours')
+    for row in db.execute("""select distinct jobs.id,result from jobs join events on jobs.id=events.job
+                             where state='report' and outcome='report'
+                             and at>=datetime('now','-24 hours') order by jobs.id desc"""):
+        print(row['id'],json.dumps(json.loads(row['result'])['summary'][:500]))
+
+
 def run():
     lock()
+    enqueue_audits()
     j=db.execute("""select jobs.* from jobs left join delays on jobs.id=delays.job
                     where state in ('queued','approved','exploring')
                     and (delays.due is null or delays.due<=?) order by jobs.id limit 1""",
@@ -937,6 +1003,8 @@ def main(args):
     if cmd in ('profile','remember','memory','forget'): return project_command(cmd,a)
     if cmd=='update':
         os.execv(sys.executable,[sys.executable,'-I',str(D/'update.py'),*a])
+    if cmd=='audit': return audit_command(a)
+    if cmd=='briefing': return briefing()
     if cmd=='children': return children(int(a[0]))
     if cmd=='research': return research(a)
     if cmd=='benchmark': return benchmark(a)
@@ -1054,6 +1122,7 @@ def main(args):
     print('profile REPO /absolute/file ... | remember REPO "decision" | memory REPO | forget REPO NOTE_ID')
     print('update [check|apply|enable|disable|status|rollback] [--pr NUMBER]')
     print('discover REPO "task" | add/explore REPO "task" --auto')
+    print('audit [daily REPO task FILE ... | remove ID] | briefing')
     print('split ID | children ID')
     print('research "question" URL [URL ...]')
     print('health | benchmark [ROLE] [--cloud] | adaptive [on|off]')

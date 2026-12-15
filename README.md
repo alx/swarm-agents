@@ -147,3 +147,7 @@ Preview with `swarm discover "$PWD" "check programme metrics"`. Queue with `swar
 ## Delegation
 
 Use `swarm split ID` instead of approving a pending proposal to delegate 2–5 independent tasks. Inspect `swarm children ID`. The parent becomes delegated. Children inherit the original commit and a subset of selected files. Each development child needs fresh human approval. Overlapping developer paths and recursive splits are rejected. Research children produce reports only. Jobs run serially. Cancellation and merging are per child.
+
+## Daily audits
+
+Register `swarm audit daily "$PWD" "Identify regressions" README.md`. The next `swarm run` queues a read-only report, then repeats at 24-hour intervals while the existing worker timer runs. Each audit snapshots the named files at the current commit. Select only trusted files suitable for all configured explorer routes. Pending or paused audits suppress duplicates. Failed snapshots retry after an hour. Use `swarm audit`, `swarm audit remove ID` and `swarm briefing` for current status and the last 24 hours of reports. No messages are sent. The update timer is separate from the task timer.
