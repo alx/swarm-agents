@@ -137,6 +137,12 @@ def reason(exc):
     return type(exc).__name__
 
 
+def check_window(prompt,window):
+    # Reserve room for Pi's wrapper and a structured response. UTF-8 bytes
+    # are a conservative proxy for byte-level tokenizers.
+    require_backend(len(prompt.encode())+2560<=window,'Input exceeds local context allowance')
+
+
 def backend(spec, prompt=None, role='probe'):
     """Probe local model availability; use isolated Pi for inference."""
     from urllib.parse import urlsplit
@@ -198,8 +204,10 @@ def backend(spec, prompt=None, role='probe'):
                    and re.fullmatch(r'[A-Za-z0-9._:/-]{1,96}',key) and not key.startswith('sk-')][:10]
         summary = ', '.join(visible) or 'none'
         require_backend(found is not None, 'requested model missing; advertised IDs: '+summary)
-        window = found.get('meta',{}).get('n_ctx',entry.get('contextWindow',32768))
+        window = found.get('meta',{}).get('n_ctx',found.get('context_length',entry.get('contextWindow',8192)))
         require_backend(type(window)==int and window>=8192,'Unexpected context limit')
+        if prompt is not None:
+            check_window(prompt,window)
         entry['contextWindow'] = window
         if prompt is None:
             return f'available (context {window})'
