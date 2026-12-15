@@ -76,7 +76,36 @@ def describe(spec):
     return spec['provider']+'/'+spec['model']
 
 
-def backend(spec, prompt=None):
+def cloud_usage():
+    path = D/'cloud-limit'
+    limit = int(path.read_text()) if path.exists() else None
+    used = db.execute("""select count(*) from events where outcome='cloud-dispatch'
+                         and at>=date('now')""").fetchone()[0]
+    return used, limit
+
+
+def cloud_command(args):
+    if args:
+        check(len(args)==1 and (args[0]=='unlimited' or re.fullmatch('[0-9]{1,6}',args[0])),
+              'cloud [0..999999|unlimited]')
+        lock()
+        path = D/'cloud-limit'
+        if args[0]=='unlimited':
+            path.unlink(missing_ok=True)
+        else:
+            with tempfile.NamedTemporaryFile(mode='w', dir=D, delete=False) as out:
+                out.write(args[0])
+            os.replace(out.name,path)
+    used, limit = cloud_usage()
+    print('Cloud dispatches today (UTC):',used,'limit:',limit if limit is not None else 'unlimited')
+
+
+def cloud_allowed():
+    used, limit = cloud_usage()
+    return limit is None or used < limit
+
+
+def backend(spec, prompt=None, role='probe'):
     """Probe local model availability; use isolated Pi for inference."""
     from urllib.parse import urlsplit
     provider, model = spec['provider'], spec['model']
@@ -103,6 +132,10 @@ def backend(spec, prompt=None):
     entries = {m['id']:m for m in cfg.get('models',[])}
     entry = dict(entries.get(model,entries.get('qwen3.8',{}) if model=='qwen4' else {}))
     if cloud:
+        if not cloud_allowed():
+            if prompt is None:
+                return 'disabled by cloud limit'
+            raise ValueError('Cloud allowance exhausted')
         key = spec.get('key_env','')
         check(re.fullmatch('[A-Z_][A-Z0-9_]*',key) and os.environ.get(key),'Missing cloud credential')
         cfg = dict(baseUrl=cfg['baseUrl'], apiKey=key)
@@ -134,6 +167,9 @@ def backend(spec, prompt=None):
         a=['pi','--print','--no-session','--no-extensions','--no-skills','--no-context-files','--no-prompt-templates','--no-tools','--provider',provider,'--model',model]
         a.extend(['--system-prompt','You are a stateless text transformation service. Only the provided input exists. No filesystem, tools, or execution. Never simulate interactions or results. Preserve existing behavior and tests unless the task explicitly changes them. Avoid extra features, runtime type restrictions and unrelated refactors. Follow the requested output format exactly.'])
         env=dict(os.environ,PI_CODING_AGENT_DIR=str(agent),PI_SKIP_VERSION_CHECK='1')
+        if cloud:
+            # The worker lock serializes the allowance check and dispatch.
+            record(role,'cloud-dispatch',describe(spec))
         r=sp.run(a,input=prompt,text=True,cwd=tmp,env=env,capture_output=True,timeout=spec.get("timeout",180))
         check(r.returncode==0 and r.stdout.strip(),'Pi failed; check CLI flags, direct provider credentials and endpoint in SSH')
         return r.stdout.strip()
@@ -156,7 +192,7 @@ def ask(prompt, role='developer'):
     for spec in routes(role):
         started = time.monotonic()
         try:
-            answer = backend(spec, prompt)
+            answer = backend(spec, prompt, role)
             if role == 'probe':
                 check(answer=='READY','Unexpected probe answer')
         except FAILURES as exc:
@@ -643,6 +679,7 @@ def main(args):
     global active_job
     cmd,*a=args or ['help']
     if cmd in ('profile','remember','memory','forget'): return project_command(cmd,a)
+    if cmd=='cloud': return cloud_command(a)
     if cmd=='fallback': return manage_routes(a)
     if cmd=='dashboard': return dashboard()
     if cmd=='history': return history(int(a[0]))
@@ -746,7 +783,7 @@ def main(args):
         validate_plan(j['plan'],j['context'])
         return save(i,'approved')
     print('profile REPO /absolute/file ... | remember REPO "decision" | memory REPO | forget REPO NOTE_ID')
-    print('fallback [add|order|remove] | dashboard | history ID | metrics | workers [role] | probe | add/explore REPO "task" FILE ... | list | run (one step) | show ID | replan ID | approve ID | retry ID | cancel ID')
+    print('cloud [LIMIT|unlimited] | fallback [add|order|remove] | dashboard | history ID | metrics | workers [role] | probe | add/explore REPO "task" FILE ... | list | run (one step) | show ID | replan ID | approve ID | retry ID | cancel ID')
     print('verify ID [--repairs 0..2] | feedback ID "instructions" | diff ID | qa ID | review ID')
     print('Optional after manual tests and commit: draft ID BASE_BRANCH --push')
     print('Use trusted repos and nonsecret committed files only. Review and test in the printed worktree. No auto-commit or push.')

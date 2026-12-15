@@ -85,3 +85,17 @@ esac
     assert '1 paused-queued' in cli('list').stdout
     assert cli('retry','2').returncode==0
     assert not db.execute('select * from delays').fetchall()
+    # Fake Pi exits before any network call. The proxy uses a reserved example domain.
+    assert cli('fallback','order','probe','proxy').returncode==0
+    assert cli('cloud','1').returncode==0
+    assert cli('probe').returncode==0
+    assert cli('probe').returncode!=0
+    assert 'disabled by cloud limit' in cli('workers','probe').stdout
+    assert '1 limit: 1' in cli('cloud').stdout
+    assert cli('cloud','unlimited').returncode==0
+    assert cli('probe').returncode==0
+    assert cli('cloud','0').returncode==0
+    assert cli('fallback','add','local',backends['ok']['url'],'ok').returncode==0
+    assert cli('fallback','order','probe','proxy','local').returncode==0
+    assert 'local/ok selected' in cli('probe').stderr
+    print('Outage and cloud allowance checks passed')
