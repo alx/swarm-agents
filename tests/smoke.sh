@@ -84,3 +84,5 @@ FIRST='invalid' ANSWER='{"findings":[{"severity":"major","description":"Regressi
 "$s" list | grep '1 review'
 ANSWER='{"findings":[{"severity":"minor","description":"wording"}]}' "$s" review 1 | grep accept_with_suggestions
 ANSWER='{"findings":[{"severity":"critical","description":"data loss"}]}' "$s" review 1 | grep human_review
+"$s" history 1 | grep '"outcome": "human_review"'
+"$s" metrics | grep '"outcome": "pass"'
