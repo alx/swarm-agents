@@ -109,3 +109,9 @@ with tempfile.TemporaryDirectory() as home:
         s.campaign(['remove','weekly-check'])
         assert not s.db.execute('select * from audits').fetchall()
 
+
+    s.record('developer','response','primary/vendor/model',job=8)
+    reject(lambda:s.independent_choices(8,[dict(model='vendor/model')]))
+    reject(lambda:s.independent_choices(99,[dict(model='other')]))
+    assert s.independent_choices(8,[dict(model='other')])==[dict(model='other')]
+

@@ -309,6 +309,8 @@ def ask(prompt, role='developer'):
     safe(prompt)
     mark_active(role)
     choices=ranked(role)
+    if role=='reviewer' and (D/'independent-review').exists():
+        choices=independent_choices(active_job,choices)
     if globals().get('slot_index') and role!='probe':
         count=next((i for i,x in enumerate(choices) if x.get('cloud')),len(choices))
         if count>1:
@@ -1959,6 +1961,25 @@ def campaign(args):
                 db.execute('update campaigns set paused=? where name=?',(int(action=='pause'),name))
 
 
+def independent_choices(job,choices):
+    used={row[0].partition('/')[2].casefold() for row in db.execute(
+        "select backend from events where job=? and role in ('developer','repair') and outcome='response'",(job,))}
+    check(used and '' not in used,'No recorded developer model. Manual review required.')
+    eligible=[spec for spec in choices if spec['model'].casefold() not in used]
+    check(eligible,'Configure a different reviewer model or review manually')
+    return eligible
+
+
+def independent(args):
+    p=D/'independent-review'
+    check(args in ([],['on'],['off']),'independent on|off')
+    if args:
+        lock()
+        if args==['on']: p.touch()
+        else: p.unlink(missing_ok=True)
+    print('Independent review','on' if p.exists() else 'off')
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -1982,6 +2003,7 @@ def main(args):
     if cmd=='budget': return budget(a)
     if cmd=='issue': return issue(a)
     if cmd=='campaign': return campaign(a)
+    if cmd=='independent': return independent(a)
     if cmd=='health': return health()
     if cmd=='adaptive': return adaptive(a)
     if cmd=='cloud': return cloud_command(a)
@@ -2110,6 +2132,7 @@ def main(args):
     print('budget [DAILY_CENTS RESERVE_CENTS|off]')
     print('issue REPO NUMBER FILE ...')
     print('campaign [create NAME "task" REPO FILE [REPO FILE ...] | pause|resume|remove NAME]')
+    print('independent [on|off]')
     print('automation status|pause|resume')
     print('web enable|allow REPO|status|token|disable')
     print('learn ID accept|reject "practice"')

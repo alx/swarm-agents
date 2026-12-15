@@ -276,3 +276,9 @@ Deployments accepts typed UPDATE to trigger the managed service with its existin
 `campaign [create NAME "task" REPO FILE [REPO FILE ...] | pause|resume|remove NAME]`
 
 Group up to eight repository and committed file pairs under one daily maintenance question. Each repository produces a separate read-only report via the existing audit scheduler. Pause and remove affect future schedules only. Enable scheduled runs separately.
+
+### independent
+
+`independent [on|off]`
+
+When enabled, review and verify require an eligible reviewer whose model ID differs from every recorded developer or repair response on the job. Unknown authorship blocks review. Different aliases for the same underlying weights cannot be detected. Configure the reviewer order first. Existing human approval requirements remain.
