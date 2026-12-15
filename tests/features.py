@@ -180,3 +180,11 @@ with tempfile.TemporaryDirectory() as home:
     assert s.quality_score('planner','{"actual":3}')==(1,3)
     assert s.quality_score('reviewer','{"defect":false}')[0]==0
 
+
+    with patch.object(s,'lock'):
+        s.depends(['2','3'])
+        reject(lambda:s.depends(['3','2']))
+        reject(lambda:s.depends(['2','2']))
+        s.depends(['2','clear'])
+        assert not s.db.execute('select * from dependencies').fetchall()
+

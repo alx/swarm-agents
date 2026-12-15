@@ -611,6 +611,8 @@ def run():
     enqueue_audits()
     candidates=db.execute("""select jobs.* from jobs left join delays on jobs.id=delays.job
                     where state in ('queued','approved','exploring')
+                    and not exists (select 1 from dependencies d join jobs p on p.id=d.prerequisite
+                                    where d.job=jobs.id and p.state not in ('report','completed'))
                     and (delays.due is null or delays.due<=?) order by jobs.id limit 100""",
                  (int(time.time()),)).fetchall()
     if not candidates: return print('Queue idle')
@@ -2263,6 +2265,34 @@ def quality(args):
         print(describe(spec),result)
 
 
+db.execute('create table if not exists dependencies(job integer, prerequisite integer, primary key(job,prerequisite))')
+
+
+def depends(args):
+    if len(args)<2:
+        for r in db.execute('select d.job,d.prerequisite,p.state from dependencies d join jobs p on p.id=d.prerequisite order by d.job'):
+            if not args or int(args[0])==r[0]: print(*r)
+        return
+    lock()
+    job=int(args[0])
+    row=db.execute('select state from jobs where id=?',(job,)).fetchone()
+    check(row,'Unknown job')
+    if args[1:]==['complete']:
+        check(row[0]=='review','Only reviewed work can be signed off')
+        return save(job,'completed')
+    check(row[0] in ('queued','exploring','approved','awaiting-approval'),'Task already running or finished')
+    with db:
+        if args[1:]==['clear']:
+            db.execute('delete from dependencies where job=?',(job,))
+            return
+        for parent in map(int,args[1:]):
+            check(db.execute('select 1 from jobs where id=?',(parent,)).fetchone(),'Unknown prerequisite')
+            check(not db.execute("""with recursive upstream(id) as
+                  (select ? union select prerequisite from dependencies join upstream on job=upstream.id)
+                  select 1 from upstream where id=?""",(parent,job)).fetchone(),'Dependency cycle')
+            db.execute('insert or ignore into dependencies values(?,?)',(job,parent))
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -2293,6 +2323,7 @@ def main(args):
     if cmd=='gpu': return gpu(a)
     if cmd=='deepinfra': return deepinfra(a)
     if cmd=='quality': return quality(a)
+    if cmd=='depends': return depends(a)
     if cmd=='health': return health()
     if cmd=='adaptive': return adaptive(a)
     if cmd=='cloud': return cloud_command(a)
@@ -2428,6 +2459,7 @@ def main(args):
     print('gpu [add ALIAS USER@HOST | remove ALIAS]')
     print('deepinfra [ROLE MODEL [--apply]]')
     print('quality ROLE')
+    print('depends [JOB [PREREQUISITE ... | clear | complete]]')
     print('automation status|pause|resume')
     print('web enable|allow REPO|status|token|disable')
     print('learn ID accept|reject "practice"')
