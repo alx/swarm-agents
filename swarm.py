@@ -1098,6 +1098,12 @@ def monitor_routes():
     return list(rows.values())
 
 
+def decision_key(row):
+    import hashlib
+    if row['state']=='awaiting-approval' and row['repo'] in web_projects():
+        return hashlib.sha256(json.dumps(list(row)).encode()).hexdigest()
+
+
 def web_snapshot():
     with contextlib.closing(sqlite3.connect(D/'queue.sqlite',timeout=4)) as con:
         con.row_factory=sqlite3.Row
@@ -1219,10 +1225,24 @@ def web_app(token):
     @app.get('/job/<int:i>')
     def details(i):
         with contextlib.closing(sqlite3.connect(D/'queue.sqlite')) as con:
-            row=con.execute('select state,plan,result from jobs where id=?',(i,)).fetchone()
+            con.row_factory=sqlite3.Row
+            row=con.execute('select * from jobs where id=?',(i,)).fetchone()
         if not row:
             abort(404)
-        return jsonify(state=row[0],plan=row[1],result=row[2])
+        return jsonify(state=row['state'],plan=row['plan'],result=row['result'],
+                       key=decision_key(row),task=json.loads(row['context'])['task'])
+
+    def control(args,tab):
+        try:
+            sp.run([str(D/'swarm'),*args],check=True,capture_output=True,timeout=12)
+        except (ValueError,sp.SubprocessError,OSError):
+            abort(409,'Change refused or worker busy. Refresh and retry.')
+        return redirect('/#'+tab,303)
+
+    @app.post('/decision')
+    def decision():
+        f=request.form
+        return control(['web-decision',f['job'],f['key'],f['action'],f.get('note','')],'jobs')
 
     @app.post('/tasks')
     def submit():
@@ -1365,7 +1385,13 @@ WEB_HTML=WEB_STYLE+"""<header><h1>Swarm <b>/</b> Operations</h1><small id="clock
 <div id="warning"></div>
 <section id="overview"><div id="cards" class="row"></div><h2>Queue</h2><div id="counts" class="row"></div><h2>Services</h2><pre id="services"></pre></section>
 <section hidden id="process"><h2>Active worker and child processes</h2><pre id="active"></pre><h2>Deferred jobs</h2><div class="scroll" id="wait"></div><h2>Recent activity · UTC</h2><div class="scroll" id="events"></div></section>
-<section hidden id="jobs">{% if added %}<b>Queued job #{{added}}</b>{% endif %}<h2>Latest 100 jobs</h2><div id="list" class="scroll"></div><pre id="detail">Select a job ID to read its plan, report or diff.</pre></section>
+<section hidden id="jobs">{% if added %}<b>Queued job #{{added}}</b>{% endif %}<h2>Latest 100 jobs</h2><div id="list" class="scroll"></div><pre id="detail">Select a job ID to read its plan, report or diff.</pre>
+<form id="decide" hidden method="post" action="/decision">
+<input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="job"><input type="hidden" name="key">
+<button name="action" value="approve">Approve plan</button>
+<button name="action" value="cancel">Reject and cancel</button>
+<textarea name="note" maxlength="2000" placeholder="Revision instructions"></textarea>
+<button name="action" value="feedback">Request new plan</button></form></section>
 <section hidden id="new"><h2>Queue a task</h2>{% if projects %}<form method="post" action="/tasks">
 <input type="hidden" name="csrf" value="{{csrf}}"><label>Registered project</label><select name="project">{% for index,name in projects %}<option value="{{index}}">{{name}}</option>{% endfor %}</select>
 <label>Workflow</label><select name="mode"><option value="explore">Explore · read-only report</option><option value="add">Develop · plan requires CLI approval</option></select>
@@ -1405,7 +1431,10 @@ function table(id,rows,keys){
   const tr=add(t,'tr','');
   for(const k of keys){
    if(id==='list'&&k==='id')add(add(tr,'td',''),'button','#'+row.id).onclick=async()=>{
-    const d=await get('/job/'+row.id);el('detail').textContent=['#'+row.id+' '+d.state,d.plan,d.result].join('\\n');el('detail').scrollIntoView()
+    const f=el('decide');f.hidden=true;
+    const d=await get('/job/'+row.id);
+    f.elements.job.value=row.id;f.elements.key.value=d.key||'';f.elements.note.value='';f.hidden=!d.key;
+    el('detail').textContent=['#'+row.id+' '+d.state,d.task,d.plan,d.result].join('\\n');el('detail').scrollIntoView()
    };else add(tr,'td',row[k]);
   }
  }
@@ -1510,11 +1539,16 @@ def main(args):
     if cmd=='list':
         for j in db.execute('select id,state,repo,tree from jobs'): print(*j)
         return
-    if cmd in ('split','verify','feedback','qa','review','diff','replan','approve','retry','cancel','show'):
+    if cmd in ('web-decision','split','verify','feedback','qa','review','diff','replan','approve','retry','cancel','show'):
         if cmd!='show': lock()
         i=active_job=int(a[0])
         j=db.execute('select * from jobs where id=?',(i,)).fetchone()
         check(j,'Unknown id')
+        if cmd=='web-decision':
+            check(a[1] and decision_key(j)==a[1],'Stale or unauthorized plan')
+            cmd=a[2]
+            check(cmd in ('approve','cancel','feedback') and len(a[3])<=2000,'Invalid decision')
+            a=[a[0],a[3]]
         if cmd=='split': return split_job(j)
         if cmd=='verify':
             check(len(a)==1 or (len(a)==3 and a[1]=='--repairs'), 'verify ID [--repairs 0..2]')
