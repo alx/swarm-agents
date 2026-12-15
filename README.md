@@ -151,3 +151,7 @@ Use `swarm split ID` instead of approving a pending proposal to delegate 2–5 i
 ## Daily audits
 
 Register `swarm audit daily "$PWD" "Identify regressions" README.md`. The next `swarm run` queues a read-only report, then repeats at 24-hour intervals while the existing worker timer runs. Each audit snapshots the named files at the current commit. Select only trusted files suitable for all configured explorer routes. Pending or paused audits suppress duplicates. Failed snapshots retry after an hour. Use `swarm audit`, `swarm audit remove ID` and `swarm briefing` for current status and the last 24 hours of reports. No messages are sent. The update timer is separate from the task timer.
+
+## Learn from review decisions
+
+Use `swarm learn 3 reject "Runtime type restrictions on numeric inputs"` or `swarm learn 3 accept "Test Decimal compatibility"`. Describe the practice itself. The command saves an attributed Avoid or Prefer note, without approving, rejecting or editing the job. New jobs receive the latest ten project notes. Use `swarm memory "$PWD"` to inspect and `swarm forget "$PWD" NOTE_ID` to remove. A reviewer's opinion alone never becomes a standing preference.

@@ -132,3 +132,11 @@ ANSWER='{"summary":"daily report","evidence":[{"path":"module.py","quote":"value
 "$s" run | grep 'Queue idle'
 "$s" audit remove 1
 test -z "$("$s" audit)"
+"$s" learn 3 reject "Enforcing numeric types at runtime"
+"$s" learn 3 reject "Enforcing numeric types at runtime" | grep 'Already learned'
+"$s" learn 3 accept "Check existing tests before edits"
+"$s" add "$r" update module.py
+"$s" show 8 | grep 'Avoid: Enforcing'
+"$s" show 8 | grep 'Prefer: Check'
+"$s" list | grep '3 review'
+"$s" cancel 8
