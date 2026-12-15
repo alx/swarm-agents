@@ -166,12 +166,13 @@ def ask(prompt, role='developer'):
         record(role, 'response', describe(spec), started)
         print(role, describe(spec), 'selected', file=sys.stderr)
         return answer
-    raise RuntimeError('No available backend for '+role+'. Check swarm workers '+role)
+    raise NoBackend('No available backend for '+role+'. Check swarm workers '+role)
 
 
 def save(i,state,**kw):
     kw['state']=state
     with db:
+        db.execute('delete from delays where job=?',(i,))
         db.execute('update jobs set '+','.join(k+'=?' for k in kw)+' where id=?',(*kw.values(),i))
     record('state',state,job=i)
     print(i,state)
@@ -237,9 +238,38 @@ def explore(ctx):
             prompt = 'Retry using exact evidence and strict JSON. '+prompt
 
 
+class NoBackend(RuntimeError):
+    pass
+
+
+db.execute("""create table if not exists delays(
+    job integer primary key, attempts integer not null, due integer not null)""")
+
+
+def defer(job):
+    """Retry only failed inference, before there is a worktree."""
+    i = job['id']
+    row = db.execute('select attempts from delays where job=?',(i,)).fetchone()
+    count = row[0] if row else 0
+    schedule = (120, 300, 900)
+    if count >= len(schedule):
+        save(i,'paused-'+job['state'])
+        return
+    delay = schedule[count]
+    with db:
+        db.execute('insert or replace into delays values(?,?,?)',
+                   (i,count+1,int(time.time())+delay))
+    record('availability',f'retry-in-{delay}s',job=i)
+    print(f'Job {i} deferred for {delay}s. Run again later or leave the timer enabled.',
+          file=sys.stderr)
+
+
 def run():
     lock()
-    j=db.execute("select * from jobs where state in ('queued','approved','exploring') order by id limit 1").fetchone()
+    j=db.execute("""select jobs.* from jobs left join delays on jobs.id=delays.job
+                    where state in ('queued','approved','exploring')
+                    and (delays.due is null or delays.due<=?) order by jobs.id limit 1""",
+                 (int(time.time()),)).fetchone()
     if not j: return print('Queue idle')
     global active_job
     i=active_job=j['id']
@@ -278,6 +308,9 @@ def run():
         diff=git(tree,'diff','--no-ext-diff','--no-textconv')
         check(diff.strip(),'No tracked diff')
         save(i,'review',result=diff)
+    except NoBackend:
+        defer(j)
+        raise
     except Exception:
         if not db.execute('select tree from jobs where id=?',(i,)).fetchone()[0]:
             save(i,'paused-'+j['state'])
@@ -537,6 +570,8 @@ def dashboard():
              id desc limit 12""")
     for row in rows:
         line(f"{row['id']:4}  {row['state']:<19} {Path(row['repo']).name}")
+    for row in db.execute("select job,attempts,datetime(due,'unixepoch') as due from delays order by due limit 4"):
+        line(f"#{row['job']} retry {row['attempts']}/3 at {row['due']} UTC")
     line('RECENT ACTIVITY (UTC)')
     for row in db.execute('select * from events order by id desc limit 8'):
         duration = '' if row['duration_ms'] is None else f" {row['duration_ms']/1000:.1f}s"
@@ -703,6 +738,8 @@ def main(args):
             return save(i,'queued',plan='',result='')
         if cmd=='cancel': return save(i,'cancelled')
         if cmd=='retry':
+            if db.execute('select 1 from delays where job=?',(i,)).fetchone():
+                return save(i,j['state'])
             check(j['state'].startswith('paused-'),'Only paused jobs can retry')
             return save(i,j['state'][7:])
         check(j['state']=='awaiting-approval','No pending plan')

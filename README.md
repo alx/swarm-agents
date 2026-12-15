@@ -49,7 +49,7 @@ The worker computes the verdict from the highest validated severity. Critical fi
 
 ## Role routing
 
-Without a routes file the original local provider remains the sole route. To enable fallback, create a private ~/.local/share/lamai-swarm/routes.json. Replace sample hosts, ports and model IDs with your own. Each route is tried once per request in order. Connection failures, unavailable local models, deadlines and failed or empty Pi responses advance to the next route. All down pauses a queue step for explicit retry. Malformed application JSON follows the existing validation policy.
+Without a routes file the original local provider remains the sole route. To enable fallback, create a private ~/.local/share/lamai-swarm/routes.json. Replace sample hosts, ports and model IDs with your own. Each route is tried once per request in order. Connection failures, unavailable local models, deadlines and failed or empty Pi responses advance to the next route. When all routes fail, queued steps use the bounded outage schedule below. Malformed application JSON follows the existing validation policy.
 
 ```json
 {
@@ -99,3 +99,7 @@ swarm probe
 ```
 
 Replace sample values with your OpenAI-compatible base URLs and exact model IDs. The first add names the legacy route primary. Add appends to the default order only. Explicit role lists stay pinned until edited. Use `swarm fallback order default primary second` or `swarm fallback remove proxy` to change the default or remove a route everywhere. The previous configuration is backed up alongside routes.json. Only pass environment variable names, never actual keys. A fresh probe may incur charges if a cloud route is reached.
+
+### Outages
+
+If every route fails during a queued step, the command exits nonzero and keeps the original approval state. Future worker runs skip the job for 2, 5 and 15 minutes respectively. The fourth failure pauses it. Use `swarm retry ID` to reset the delay, or let the timer poll. Malformed plans, QA, interactive reviews and publication are never rescheduled by this policy. Timeouts may already have consumed provider capacity or incurred charges.
