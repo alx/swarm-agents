@@ -25,7 +25,7 @@ from pathlib import Path
 import sys
 p=Path(sys.argv[1])
 s=p.read_text()
-p.write_text(s[:s.index('def ask(')]+'def ask(prompt): return os.environ["ANSWER"]\n'+s[s.index('def save('):])
+p.write_text(s[:s.index('def ask(')]+'def ask(prompt, role=None): return os.environ["ANSWER"]\n'+s[s.index('def save('):])
 PY
 if ANSWER='Tool result: fake' "$s" run; then exit 1; fi
 "$s" list | grep paused-queued
@@ -79,7 +79,7 @@ for bad in 'private-fragment {"findings":[]}' '{"verdict":"revise","findings":[]
     ! grep -q private-fragment "$HOME/error" || exit 1
     test ! -s "$HOME/out"
 done
-sed -i 's/def ask(prompt): return os.environ\["ANSWER"\]/def ask(prompt): return os.environ.pop("FIRST",os.environ["ANSWER"])/' "$s"
+sed -i 's/def ask(prompt, role=None): return os.environ\["ANSWER"\]/def ask(prompt, role=None): return os.environ.pop("FIRST",os.environ["ANSWER"])/' "$s"
 FIRST='invalid' ANSWER='{"findings":[{"severity":"major","description":"Regression"}]}' "$s" review 1 | grep Regression
 "$s" list | grep '1 review'
 ANSWER='{"findings":[{"severity":"minor","description":"wording"}]}' "$s" review 1 | grep accept_with_suggestions

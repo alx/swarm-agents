@@ -1,5 +1,6 @@
 #!/usr/bin/python3 -I
 """Single user, local queue. No model-controlled tools, shell commands or PR publishing."""
+import http.client
 import sys,os,sqlite3,subprocess as sp,fcntl,json,re,shutil,tempfile,socket
 from pathlib import Path
 os.umask(0o077)
@@ -20,52 +21,124 @@ def lock():
     global fd
     fd=open('worker.lock','a')
     fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
-def ask(prompt):
-    safe(prompt)
-    provider=Path('provider').read_text().strip()
-    cfg=json.loads((Path.home()/'.pi/agent/models.json').read_text())['providers'][provider]
-    url=cfg['baseUrl']
+def routes(role):
+    path = D/'routes.json'
+    if not path.exists():
+        host = Path('provider').read_text().strip()
+        return [dict(provider=host, model='qwen4', host=host, port=8081)]
+    config = json.loads(path.read_text())
+    names = config.get('roles', {}).get(role, config['default'])
+    check(isinstance(names, list) and 1 <= len(names) <= 8
+          and all(isinstance(n,str) for n in names) and len(set(names)) == len(names),
+          'Expected one to eight distinct backend names')
+    result = []
+    for name in names:
+        spec = config['backends'][name]
+        check(isinstance(spec,dict) and set(spec) <= {'provider','model','host','port','timeout','cloud','url','key_env'},
+              'Unexpected backend fields')
+        check(all(isinstance(spec.get(k),str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:/-]*',spec[k])
+                  for k in ('provider','model','host')), 'Invalid backend identifiers')
+        check(type(spec.get('port')) is int and 0 < spec['port'] <= 65535
+              and type(spec.get('timeout',180)) is int and 1 <= spec.get('timeout',180) <= 600
+              and type(spec.get('cloud',False)) is bool, 'Invalid port, timeout or cloud setting')
+        result.append(spec)
+    return result
+
+
+def describe(spec):
+    return spec['provider']+'/'+spec['model']
+
+
+def backend(spec, prompt=None):
+    """Probe local model availability; use isolated Pi for inference."""
     from urllib.parse import urlsplit
-    u=urlsplit(url)
-    targets={provider}
-    if u.hostname not in targets:
-        status=json.loads(sp.check_output(['tailscale','status','--json'],timeout=8))
+    provider, model = spec['provider'], spec['model']
+    host, port = spec['host'], spec['port']
+    cloud = spec.get('cloud', False)
+    if 'url' in spec:
+        cfg = {'baseUrl':spec['url'], 'apiKey':spec.get('key_env','local')}
+    else:
+        cfg = json.loads((Path.home()/'.pi/agent/models.json').read_text())['providers'][provider]
+    u = urlsplit(cfg['baseUrl'])
+    targets = {host}
+    if not cloud and u.hostname not in targets:
+        status = json.loads(sp.check_output(['tailscale','status','--json'],timeout=8,stderr=sp.DEVNULL))
         for peer in status.get('Peer',{}).values():
-            dns=peer.get('DNSName','').lower().rstrip('.')
-            if dns.split('.')[0]==provider or peer.get('HostName','').lower()==provider:
+            dns = peer.get('DNSName','').lower().rstrip('.')
+            if dns.split('.')[0] == host or peer.get('HostName','').lower() == host:
                 targets.update(peer.get('TailscaleIPs',[]))
-                if dns: targets.add(dns)
-    check(u.hostname in targets and u.port==8081 and u.path.rstrip('/')=='/v1' and not u.username and not u.query and u.scheme in ('http','https'),'Check direct worker URL in models.json; expected worker:8081/v1')
-    import http.client
-    client=http.client.HTTPSConnection if u.scheme=='https' else http.client.HTTPConnection
-    conn=client(u.hostname,8081,timeout=8)
-    try:
-        conn.request('GET','/v1/models')
-        response=conn.getresponse()
-        check(response.status==200,f'Worker model list HTTP {response.status}; expected unauthenticated GET /v1/models')
-        catalog=json.loads(response.read(1048576))
-    finally:
-        conn.close()
-    model=next((x for x in catalog.get('data',[]) if x.get('id')=='qwen4'),None)
-    check(model is not None,'worker:8081 does not advertise qwen4; inference skipped')
-    window=model.get('meta',{}).get('n_ctx',500224)
-    check(type(window)==int and window>=8192,'Unexpected context limit')
-    print('worker:8081 model qwen4, context',window,flush=True)
-    # Isolate the CLI registry. Preserve provider options and credentials.
-    entries={m['id']:m for m in cfg.get('models',[])}
-    entry=dict(entries.get('qwen4',entries.get('qwen3.8',{})))
-    entry.update(id='qwen4',name='Qwen4 worker',contextWindow=window,input=['text'])
+                if dns:
+                    targets.add(dns)
+    check(u.hostname in targets and (u.port or (443 if u.scheme=='https' else 80)) == port
+          and not u.username and not u.query and not u.fragment
+          and (u.scheme == 'https' if cloud else u.scheme in ('https','http')),
+          'Endpoint mismatch')
+    entries = {m['id']:m for m in cfg.get('models',[])}
+    entry = dict(entries.get(model,entries.get('qwen3.8',{}) if model=='qwen4' else {}))
+    if cloud:
+        key = spec.get('key_env','')
+        check(re.fullmatch('[A-Z_][A-Z0-9_]*',key) and os.environ.get(key),'Missing cloud credential')
+        cfg = dict(baseUrl=cfg['baseUrl'], apiKey=key)
+        if prompt is None:
+            return 'configured (inference untested)'
+    else:
+        client = http.client.HTTPSConnection if u.scheme=='https' else http.client.HTTPConnection
+        conn = client(u.hostname,port,timeout=5)
+        try:
+            conn.request('GET',u.path.rstrip('/')+'/models')
+            response = conn.getresponse()
+            check(response.status==200,'Model list unavailable')
+            catalog = json.loads(response.read(1048576))
+        finally:
+            conn.close()
+        found = next((x for x in catalog['data'] if x.get('id')==model), None)
+        check(found is not None, 'Model unavailable')
+        window = found.get('meta',{}).get('n_ctx',entry.get('contextWindow',32768))
+        check(type(window)==int and window>=8192,'Unexpected context limit')
+        entry['contextWindow'] = window
+        if prompt is None:
+            return 'available'
+    entry.update(id=model,name=model,input=['text'])
     cfg.update(models=[entry],api='openai-completions')
     with tempfile.TemporaryDirectory(dir=D) as tmp:
         agent=Path(tmp)/'agent'
         agent.mkdir(mode=0o700)
         (agent/'models.json').write_text(json.dumps({'providers':{provider:cfg}}))
-        a=['pi','--print','--no-session','--no-extensions','--no-skills','--no-context-files','--no-prompt-templates','--no-tools','--provider',provider,'--model','qwen4']
+        a=['pi','--print','--no-session','--no-extensions','--no-skills','--no-context-files','--no-prompt-templates','--no-tools','--provider',provider,'--model',model]
         a.extend(['--system-prompt','You are a stateless text transformation service. Only the provided input exists. No filesystem, tools, or execution. Never simulate interactions or results. Preserve existing behavior and tests unless the task explicitly changes them. Avoid extra features, runtime type restrictions and unrelated refactors. Follow the requested output format exactly.'])
         env=dict(os.environ,PI_CODING_AGENT_DIR=str(agent),PI_SKIP_VERSION_CHECK='1')
-        r=sp.run(a,input=prompt,text=True,cwd=tmp,env=env,capture_output=True,timeout=600)
+        r=sp.run(a,input=prompt,text=True,cwd=tmp,env=env,capture_output=True,timeout=spec.get("timeout",180))
         check(r.returncode==0 and r.stdout.strip(),'Pi failed; check CLI flags, direct provider credentials and endpoint in SSH')
         return r.stdout.strip()
+
+FAILURES = (OSError, sp.SubprocessError, ValueError, KeyError, TypeError, AttributeError,
+            http.client.HTTPException)
+
+
+def workers(role):
+    for spec in routes(role):
+        try:
+            status = backend(spec)
+        except FAILURES as exc:
+            status = 'unavailable (' + type(exc).__name__ + ')'
+        print(describe(spec), status)
+
+
+def ask(prompt, role='developer'):
+    safe(prompt)
+    for spec in routes(role):
+        try:
+            answer = backend(spec, prompt)
+            if role == 'probe':
+                check(answer=='READY','Unexpected probe answer')
+        except FAILURES as exc:
+            print(role, describe(spec), 'unavailable', type(exc).__name__, file=sys.stderr)
+            continue
+        print(role, describe(spec), 'selected', file=sys.stderr)
+        return answer
+    raise RuntimeError('No available backend for '+role+'. Check swarm workers '+role)
+
+
 def save(i,state,**kw):
     kw['state']=state
     with db:
@@ -94,7 +167,7 @@ def make_plan(ctx):
             'diagnosis (string explaining current behavior), changes (array of concrete proposed edit strings covering all requirements), '
             'tests (array of proposed test strings with expected outcomes). No tools, commands or execution claims.\n')
     for attempt in range(2):
-        raw=ask(prompt+ctx)
+        raw=ask(prompt+ctx,'planner')
         try:
             return validate_plan(raw,ctx)
         except ValueError as e:
@@ -219,7 +292,7 @@ def review(job):
         'are intentional. Do not escalate stylistic preferences or speculative edge cases.\n'
     )
     for attempt in range(2):
-        answer = ask(prompt + payload)
+        answer = ask(prompt + payload,'reviewer')
         try:
             report = parse_review(answer)
         except ValueError as exc:
@@ -235,10 +308,11 @@ def review(job):
 
 def main(args):
     cmd,*a=args or ['help']
+    if cmd=='workers': return workers(a[0] if a else 'developer')
     if cmd=='probe':
         lock()
         Path('probe-qwen4-ok').unlink(missing_ok=True)
-        check(ask('Reply with just the word READY').strip()=='READY','Unexpected probe answer')
+        check(ask('Reply with just the word READY','probe').strip()=='READY','Unexpected probe answer')
         Path('probe-qwen4-ok').touch()
         return print('Direct Pi probe passed')
     if cmd=='add':
@@ -323,7 +397,7 @@ def main(args):
         check(j['state']=='awaiting-approval','No pending plan')
         validate_plan(j['plan'],j['context'])
         return save(i,'approved')
-    print('probe | add REPO "task" FILE ... | list | run (one step) | show ID | replan ID | approve ID | retry ID | cancel ID')
+    print('workers [role] | probe | add REPO "task" FILE ... | list | run (one step) | show ID | replan ID | approve ID | retry ID | cancel ID')
     print('feedback ID "instructions" | diff ID | qa ID | review ID')
     print('Optional after manual tests and commit: draft ID BASE_BRANCH --push')
     print('Use trusted repos and nonsecret committed files only. Review and test in the printed worktree. No auto-commit or push.')
