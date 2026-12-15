@@ -1386,6 +1386,10 @@ def web_app(token):
             abort(409,'Change refused or worker busy. Refresh and retry.')
         return redirect('/#'+tab,303)
 
+    @app.get('/gpus')
+    def gpu_data():
+        return jsonify(gpu_rows())
+
     @app.get('/performance')
     def stats():
         return jsonify(performance())
@@ -1610,7 +1614,7 @@ WEB_HTML=WEB_STYLE+"""<header><h1>Swarm <b>/</b> Operations</h1><small id="clock
 <button name="action" value="update">Run updater</button>
 <button name="action" value="rollback">Restore previous worker</button></form>
 <div id="installs"></div></section>
-<section hidden id="live"><h2>Backends</h2><p>Local model listings · 30s cache · no inference calls</p><h3>Registered node heartbeats</h3><div id="beats"></div><h3>Routed models</h3><div id="models"></div></section>
+<section hidden id="live"><h2>Backends</h2><p>Local model listings · 30s cache · no inference calls</p><h3>GPU samples</h3><div id="gpus"></div><h3>Registered node heartbeats</h3><div id="beats"></div><h3>Routed models</h3><div id="models"></div></section>
 <section hidden id="routing"><h2>Routing</h2><pre id="orders"></pre>
 <p>Enter registered aliases in priority order, separated by spaces. Cloud aliases may send task content outside your network.</p>
 <form action="/routing" method="post"><input type="hidden" name="csrf" value="{{csrf}}">
@@ -1680,6 +1684,7 @@ async function refresh(){
   table('list',jobs,['id','state','project','task','base']);
   el('version').textContent='Installed candidate '+i.installed+' · Timer '+i.update_timer+' · Service '+i.updater;
   table('installs',deployments,['utc','action','pr','commit']);
+  if(!el('live').hidden) table('gpus',await get('/gpus'),['alias','gpu','used_mib','total_mib','temp_c','busy_pct','age_s','state']);
   table('beats',nodes,['alias','model','state','age_s','ms']);
   if(!el('live').hidden) get('/backends').then(rows=>table('models',rows,['provider','model','roles','state','ms'])).catch(()=>el('models').textContent='Monitor unavailable');
   if(!el('routing').hidden) el('orders').textContent=JSON.stringify({...await get('/routing'),adaptive:i.adaptive},null,2);
@@ -2075,6 +2080,7 @@ def node_status():
 def ping_nodes():
     path=D/'routes.json'
     specs=json.loads(path.read_text())['backends'] if path.exists() else {'primary':routes('developer')[0]}
+    sample_gpus()
     active=[]
     for alias,spec in specs.items():
         if spec.get('cloud'): continue
@@ -2126,6 +2132,50 @@ def service(args):
     ctl(action,'--now',unit)
 
 
+db.execute('create table if not exists gpu_targets(alias text primary key,target text,sample text,checked integer)')
+
+
+def gpu_rows():
+    rows=[]
+    with contextlib.closing(sqlite3.connect(D/'queue.sqlite')) as con:
+        for alias,sample,at in con.execute('select alias,sample,checked from gpu_targets'):
+            age=int(time.time())-at if at else None
+            if not sample:
+                rows.append(dict(alias=alias,state='offline' if at else 'pending',age_s=age))
+            else:
+                for index,(used,total,temp,busy) in enumerate(json.loads(sample)):
+                    rows.append(dict(alias=alias,gpu=index,used_mib=used,total_mib=total,
+                                     temp_c=temp,busy_pct=busy,age_s=age,state='stale' if age>150 else 'ok'))
+    return rows
+
+
+def sample_gpus():
+    for alias,target in db.execute('select alias,target from gpu_targets').fetchall():
+        try:
+            r=sp.run(['ssh','-oBatchMode=yes','-oConnectTimeout=4','-T',target,'nvidia-smi',
+                      '--query-gpu=memory.used,memory.total,temperature.gpu,utilization.gpu',
+                      '--format=csv,noheader,nounits'],capture_output=True,check=True,text=True,timeout=8)
+            values=[[int(x) for x in line.split(',')] for line in r.stdout.splitlines()]
+            check(values and all(len(row)==4 for row in values),'Invalid telemetry')
+            sample=json.dumps(values)
+        except FAILURES: sample=None
+        with db:
+            db.execute('update gpu_targets set sample=?,checked=? where alias=? and target=?',
+                       (sample,int(time.time()),alias,target))
+
+
+def gpu(args):
+    with db:
+        if len(args)==3 and args[0]=='add':
+            check(re.fullmatch('[A-Za-z0-9_-]+',args[1]) and
+                  re.fullmatch(r'[A-Za-z0-9_][\w-]*@[A-Za-z0-9][A-Za-z0-9.-]*',args[2]),'Use alias and user@host')
+            db.execute('insert or replace into gpu_targets(alias,target) values(?,?)',args[1:])
+        elif len(args)==2 and args[0]=='remove':
+            db.execute('delete from gpu_targets where alias=?',(args[1],))
+        else: check(not args,'gpu add ALIAS USER@HOST | remove ALIAS')
+    print(json.dumps(gpu_rows(),indent=2))
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -2153,6 +2203,7 @@ def main(args):
     if cmd=='calibrate': return calibrate(a)
     if cmd=='nodes': return nodes(a)
     if cmd=='service': return service(a)
+    if cmd=='gpu': return gpu(a)
     if cmd=='health': return health()
     if cmd=='adaptive': return adaptive(a)
     if cmd=='cloud': return cloud_command(a)
@@ -2285,6 +2336,7 @@ def main(args):
     print('calibrate ROLE [--apply]')
     print('nodes [register|replace NAME BASE_URL MODEL | ping | watch | status]')
     print('service heartbeat|inkling enable|disable|status')
+    print('gpu [add ALIAS USER@HOST | remove ALIAS]')
     print('automation status|pause|resume')
     print('web enable|allow REPO|status|token|disable')
     print('learn ID accept|reject "practice"')
