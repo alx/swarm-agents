@@ -46,3 +46,21 @@ esac
     metrics=subprocess.check_output(['python3','-I','swarm.py','metrics'],text=True)
     assert 'TimeoutExpired' in metrics and 'response' in metrics
     assert 'placeholder' not in metrics
+    def cli(*args):
+        return subprocess.run(['python3','-I','swarm.py',*args],capture_output=True,text=True)
+    path=d/'routes.json'
+    path.unlink()
+    (d/'provider').write_text('gpu-host')
+    assert cli('fallback','add','second',backends['ok']['url'],'ok').returncode==0
+    assert json.loads(path.read_text())['default']==['primary','second']
+    result=cli('probe')
+    assert result.returncode==0 and 'second/ok selected' in result.stderr,result
+    assert cli('fallback','order','reviewer','second','primary').returncode==0
+    assert cli('workers','reviewer').stdout.startswith('second/ok available')
+    assert cli('fallback','add','proxy','https://example.org/v1','remote','--key-env','TEST_KEY').returncode==0
+    assert 'placeholder' not in path.read_text()
+    assert cli('fallback','remove','second').returncode==0
+    before=path.read_text()
+    assert cli('fallback','add','bad','http://key@example.org','remote').returncode!=0
+    assert cli('fallback','order','reviewer','unknown').returncode!=0
+    assert before==path.read_text()

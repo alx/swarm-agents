@@ -86,3 +86,16 @@ Use `swarm remember "$PWD" "Preserve existing CSV headings"`, `swarm memory "$PW
 ## Monitoring over SSH or in Herdr
 
 In a dedicated pane run `watch -n 3 -t "$HOME/.local/share/lamai-swarm/swarm dashboard"`. The snapshot prioritizes paused jobs, approvals and pending work. It shows recent events and durations without sending prompts, probing endpoints or exposing task text. Use `swarm list` for the complete queue. This requires no Herdr configuration changes.
+
+### Configure from the terminal
+
+```bash
+swarm fallback
+swarm fallback add second http://other:8080/v1 local-model
+swarm fallback add proxy https://example.org/v1 remote-model --key-env GATEWAY_KEY
+swarm fallback order reviewer second primary proxy
+swarm workers reviewer
+swarm probe
+```
+
+Replace sample values with your OpenAI-compatible base URLs and exact model IDs. The first add names the legacy route primary. Add appends to the default order only. Explicit role lists stay pinned until edited. Use `swarm fallback order default primary second` or `swarm fallback remove proxy` to change the default or remove a route everywhere. The previous configuration is backed up alongside routes.json. Only pass environment variable names, never actual keys. A fresh probe may incur charges if a cloud route is reached.

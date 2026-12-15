@@ -544,10 +544,71 @@ def dashboard():
              f"{duration} {row['backend']}")
 
 
+def manage_routes(args):
+    """Edit only private routing metadata. Never store API key values."""
+    from urllib.parse import urlsplit
+    lock()
+    path = D/'routes.json'
+    if path.exists():
+        config = json.loads(path.read_text())
+    else:
+        config = {'default':['primary'], 'backends':{'primary':routes('developer')[0]}}
+    roles = config.setdefault('roles', {})
+    backends = config['backends']
+    if not args:
+        print(json.dumps({key:config[key] for key in ('default','roles')},indent=2))
+        return
+    action, *rest = args
+    if action=='add':
+        check(len(rest) in (3,5), 'fallback add NAME BASE_URL MODEL [--key-env VARIABLE]')
+        name, url, model = rest[:3]
+        check(re.fullmatch(r'[a-zA-Z][a-zA-Z0-9_-]*',name) and name not in backends,
+              'Choose a new backend name')
+        check(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:/-]*',model),'Invalid model ID')
+        u = urlsplit(url)
+        check(u.hostname and u.scheme in ('http','https') and u.username is None
+              and not u.query and not u.fragment and not any(c.isspace() for c in url),
+              'Supply a base URL without credentials or query parameters')
+        spec = dict(provider=name, host=u.hostname, url=url.rstrip('/'), model=model,
+                    port=u.port or (443 if u.scheme=='https' else 80))
+        if len(rest)==5:
+            check(rest[3]=='--key-env' and re.fullmatch('[A-Z_][A-Z0-9_]*',rest[4])
+                  and u.scheme=='https','Cloud routes require HTTPS and --key-env VARIABLE')
+            spec.update(cloud=True,key_env=rest[4])
+        backends[name] = spec
+        config['default'].append(name)
+    elif action=='order':
+        check(len(rest)>=2 and rest[0] in ('default','probe','planner','developer','reviewer','repair','explorer'),
+              'fallback order ROLE BACKEND [BACKEND ...]')
+        if rest[0]=='default':
+            config['default']=rest[1:]
+        else:
+            roles[rest[0]]=rest[1:]
+    elif action=='remove':
+        check(len(rest)==1 and rest[0] in backends,'Unknown backend')
+        del backends[rest[0]]
+        for order in [config['default'],*roles.values()]:
+            if rest[0] in order:
+                order.remove(rest[0])
+    else:
+        sys.exit('fallback add | order | remove')
+    for order in [config['default'],*roles.values()]:
+        check(isinstance(order,list) and 1<=len(order)<=8 and len(set(order))==len(order)
+              and all(name in backends for name in order),'Invalid or empty route order')
+    with tempfile.NamedTemporaryFile(mode='w', dir=D, delete=False) as out:
+        json.dump(config,out,indent=2)
+    if path.exists():
+        shutil.copyfile(path,D/'routes.json.previous')
+    os.replace(out.name,path)
+    Path('probe-qwen4-ok').unlink(missing_ok=True)
+    print('Saved routes. Check swarm workers and swarm probe.')
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
     if cmd in ('profile','remember','memory','forget'): return project_command(cmd,a)
+    if cmd=='fallback': return manage_routes(a)
     if cmd=='dashboard': return dashboard()
     if cmd=='history': return history(int(a[0]))
     if cmd=='metrics': return metrics()
@@ -648,7 +709,7 @@ def main(args):
         validate_plan(j['plan'],j['context'])
         return save(i,'approved')
     print('profile REPO /absolute/file ... | remember REPO "decision" | memory REPO | forget REPO NOTE_ID')
-    print('dashboard | history ID | metrics | workers [role] | probe | add/explore REPO "task" FILE ... | list | run (one step) | show ID | replan ID | approve ID | retry ID | cancel ID')
+    print('fallback [add|order|remove] | dashboard | history ID | metrics | workers [role] | probe | add/explore REPO "task" FILE ... | list | run (one step) | show ID | replan ID | approve ID | retry ID | cancel ID')
     print('verify ID [--repairs 0..2] | feedback ID "instructions" | diff ID | qa ID | review ID')
     print('Optional after manual tests and commit: draft ID BASE_BRANCH --push')
     print('Use trusted repos and nonsecret committed files only. Review and test in the printed worktree. No auto-commit or push.')
