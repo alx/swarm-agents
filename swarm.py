@@ -1202,6 +1202,36 @@ def web_app(token):
     return app
 
 
+def prepare_web_env():
+    """Bootstrap or reuse a private environment, including pip-free uv venvs."""
+    root = WEB_PY.parent.parent
+    check(not root.is_symlink(), 'Refusing a linked web-env directory')
+    if not WEB_PY.exists():
+        sp.run([sys.executable, '-I', '-m', 'venv', '--without-pip', str(root)], check=True)
+    python = [str(WEB_PY), '-I']
+
+    def available(*args):
+        return sp.run([*python, *args], stdout=sp.DEVNULL, stderr=sp.DEVNULL).returncode == 0
+
+    check(available('-c', 'import sys; assert sys.prefix != sys.base_prefix'),
+          'web-env is not a virtual environment. Check web-env/pyvenv.cfg before retrying.')
+    packages = ['Flask>=3.1,<4', 'waitress>=3.0.2,<4']
+    if available('-m', 'pip', '--version'):
+        installer = [*python, '-m', 'pip', 'install']
+    elif shutil.which('uv'):
+        print('Dashboard environment has no pip. Installing dependencies with uv.', flush=True)
+        installer = ['uv', '--no-config', 'pip', 'install', '--python', str(WEB_PY)]
+    else:
+        print('Bootstrapping pip in web-env with ensurepip.', flush=True)
+        check(available('-m', 'ensurepip', '--upgrade') and available('-m', 'pip', '--version'),
+              'No usable pip, uv or ensurepip. Install uv or the matching python3-venv package '
+              'and retry swarm web enable.')
+        installer = [*python, '-m', 'pip', 'install']
+    sp.run([*installer, *packages], check=True)
+    check(available('-c', 'import flask, waitress'),
+          'Flask or Waitress failed to import in web-env. Service was not restarted.')
+
+
 def web_command(args):
     import secrets
     action=args[0] if args else 'status'
@@ -1231,9 +1261,7 @@ def web_command(args):
         print('Listening on 127.0.0.1:'+str(server.effective_port),flush=True)
         return server.run()
     if action=='enable':
-        if not WEB_PY.exists():
-            sp.run([sys.executable,'-m','venv',str(WEB_PY.parent.parent)],check=True)
-        sp.run([str(WEB_PY),'-m','pip','install','Flask>=3.1,<4','waitress>=3.0.2,<4'],check=True)
+        prepare_web_env()
         unit=Path.home()/'.config/systemd/user'/WEB_UNIT
         unit.parent.mkdir(parents=True,exist_ok=True)
         marker='# managed by swarm web'
