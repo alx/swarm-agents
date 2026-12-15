@@ -84,6 +84,8 @@ with tempfile.TemporaryDirectory() as td:
         reject(lambda:u.update(args))
     u.update(args)
     assert u.WORKER.read_bytes()==(ROOT/'swarm.py').read_bytes()
+    logs=list((u.D/'validation-logs').glob('*.log'))
+    assert len(logs)==1 and 'Route checks passed' in logs[0].read_text()
     assert (u.D/'swarm.previous').read_text()=='# old worker'
     u.update(args)
     reject(lambda:u.select({14:old},u.WORKER.read_bytes(),14))

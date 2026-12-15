@@ -206,3 +206,7 @@ With this option, open candidates must target main directly and contain current 
 After required Actions and local tests pass, the updater locks the worker, rechecks identity, base, clean merge state and validation attempt, and uses the authenticated gh API to request a merge commit pinned to the tested head. It never requests admin override. After confirmation it installs the worker. Remote branch deletion requires the merged head to be present in main, an unchanged unprotected branch, and no open PR depending on or reusing it. Git uses gh as the credential helper and an exact SHA lease. No local branch is removed. Failures after merge cannot undo the remote merge. Check the journal for a retained branch or installation failure. Local rollback does not revert GitHub history.
 
 Use `swarm update enable` without the flag to restore installation-only polling, or `swarm update disable` to stop the timer. Interactive apply needs its own --merge flag. An updated worker does not replace the trusted helper. The service must have access to the user's gh credentials and appropriate repository permissions. Never put tokens in a unit file.
+
+### Validation logs
+
+The trusted helper prints one result per test suite. Full stdout and stderr, including deliberate negative tests, stay under ~/.local/share/lamai-swarm/validation-logs/ for the last ten attempts. Treat those logs as private. Worker auto-updates do not replace update.py. Refresh the helper manually after reviewing a change to it.

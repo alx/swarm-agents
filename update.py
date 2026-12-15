@@ -10,6 +10,7 @@ import re
 import subprocess as sp
 import sys
 import tempfile
+import time
 from urllib.request import Request, urlopen
 
 REPO = 'alx/swarm-agents'
@@ -177,9 +178,24 @@ def test(sha):
             dest.write_bytes(git('cat-file','blob',oid.decode()))
             dest.chmod(0o700 if mode==b'100755' else 0o600)
         env = dict(CLEAN, HOME=work, TMPDIR=work)
+        logs = D/'validation-logs'
+        logs.mkdir(exist_ok=True,mode=0o700)
+        for old in sorted(logs.glob('*.log'),key=lambda f:f.stat().st_mtime,reverse=True)[9:]:
+            old.unlink()
+        log = logs/f'{time.time_ns()}-{sha[:12]}.log'
         for command in (['python3','-m','py_compile','swarm.py'],
                         ['bash','tests/smoke.sh'], ['python3','tests/routes.py']):
-            sp.run(command, cwd=root, env=env, check=True, timeout=240)
+            started=time.monotonic()
+            with log.open('ab') as output:
+                output.write(('\n$ '+' '.join(command)+'\n').encode())
+                output.flush()
+                try:
+                    sp.run(command, cwd=root, env=env, check=True, timeout=240,
+                           stdout=output, stderr=sp.STDOUT)
+                except (sp.SubprocessError,OSError) as exc:
+                    raise RuntimeError(f'{command[-1]} failed. Details: {log}') from exc
+            print(f'PASS {command[-1]} ({time.monotonic()-started:.1f}s)',flush=True)
+        print('Validation log:',log)
 
 
 def gh(path, *fields):
