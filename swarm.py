@@ -1508,7 +1508,7 @@ def main(args):
         validate_plan(j['plan'],j['context'])
         return save(i,'approved')
     print('profile REPO /absolute/file ... | remember REPO "decision" | memory REPO | forget REPO NOTE_ID')
-    print('update [check|apply|enable|disable|status|rollback] [--pr NUMBER] (requires Actions for candidates)')
+    print('update [check|apply|enable|disable|status|rollback] [--pr NUMBER] [--merge] (requires Actions for candidates)')
     print('discover REPO "task" | add/explore REPO "task" --auto')
     print('web enable|allow REPO|status|token|disable')
     print('learn ID accept|reject "practice"')

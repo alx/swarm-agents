@@ -130,7 +130,7 @@ This timer is separate from task execution. Enabling it authorizes automatic exe
 
 The updater uses a private bare Git cache. It ignores forks, drafts, other authors and closed unmerged PRs. It follows exact PR head commits (open or merged), not merge results. Only a fast-forward from the installed worker is allowed. A separate branch off an older revision cannot replace the stack. If eligible descendants diverge, use `swarm update check --pr NUMBER` then `swarm update apply --pr NUMBER` to choose a lineage. A squash, rebase or manual worker edit may require a deliberate manual upgrade.
 
-The candidate must pass compilation, smoke and routing tests. The updater rechecks author, source and SHA after tests and takes worker.lock before atomic replacement. No job execution, model calls, checkout changes, merges or pushes. Only the single-file worker is auto-updated. The trusted updater and systemd configuration are maintained through manual installer upgrades. Rollback restores the executable only, not queue data or schema. The updater's own offline integration test is `python3 tests/updater.py`.
+The candidate must pass compilation, smoke and routing tests. The updater rechecks author, source and SHA after tests and takes worker.lock before atomic replacement. No job execution, model calls or checkout changes. Merge and remote deletion require the explicit --merge option. Only the single-file worker is auto-updated. The trusted updater and systemd configuration are maintained through manual installer upgrades. Rollback restores the executable only, not queue data or schema. The updater's own offline integration test is `python3 tests/updater.py`.
 
 ## Latency and routing
 
@@ -189,3 +189,20 @@ If validation is pending, wait for the workflow to finish and retry. After succe
 ### Dashboard dependency recovery
 
 If web-env already contains Python but lacks pip, rerun `swarm web enable`. It reuses that environment and uses `uv pip install --python` when uv is on PATH. Otherwise it attempts `ensurepip` in the virtual environment. On Debian or Ubuntu with neither available, install uv or the python3-venv package matching /usr/bin/python3. Flask and Waitress must import in the service interpreter before restart. No global pip installation is needed.
+
+## Merge on the worker after validation
+
+For an existing installation, first replace the trusted update.py helper as described above. Use the same user whose GitHub CLI is authenticated on the worker. Check `gh auth status --hostname github.com`. This feature targets only alx/swarm-agents.
+
+```bash
+swarm update apply --pr 25 --merge   # one-time validation, merge and cleanup
+swarm update enable --merge          # persist merge mode in the 30-minute timer
+swarm update status
+journalctl --user -u lamai-swarm-update.service -n 40
+```
+
+With this option, open candidates must target main directly and contain current main. Future PRs should start from up-to-date main. The cumulative bootstrap PR includes its ancestor stack. No automatic retargeting or blanket branch deletion. Divergent heads require explicit selection. The timer only processes the selected eligible candidate.
+
+After required Actions and local tests pass, the updater locks the worker, rechecks identity, base, clean merge state and validation attempt, and uses the authenticated gh API to request a merge commit pinned to the tested head. It never requests admin override. After confirmation it installs the worker. Remote branch deletion requires the merged head to be present in main, an unchanged unprotected branch, and no open PR depending on or reusing it. Git uses gh as the credential helper and an exact SHA lease. No local branch is removed. Failures after merge cannot undo the remote merge. Check the journal for a retained branch or installation failure. Local rollback does not revert GitHub history.
+
+Use `swarm update enable` without the flag to restore installation-only polling, or `swarm update disable` to stop the timer. Interactive apply needs its own --merge flag. An updated worker does not replace the trusted helper. The service must have access to the user's gh credentials and appropriate repository permissions. Never put tokens in a unit file.

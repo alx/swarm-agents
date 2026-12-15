@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Update the single-file worker from alx's cumulative PRs. No checkout or merge."""
+"""Update the single-file worker from alx's cumulative PRs. Optional SHA-guarded merge via gh."""
 import argparse
 import contextlib
 import fcntl
@@ -182,13 +182,87 @@ def test(sha):
             sp.run(command, cwd=root, env=env, check=True, timeout=240)
 
 
+def gh(path, *fields):
+    """Use the host's GitHub CLI credentials only outside the test subprocesses."""
+    cmd = ['gh', 'api', '--hostname', 'github.com', f'repos/{REPO}/{path}', *fields]
+    return json.loads(sp.check_output(cmd, cwd=D, timeout=60,
+                                      env=dict(os.environ, GH_PROMPT_DISABLED='1')))
+
+
+def verify_target(pr, n, sha):
+    require(eligible(pr) and pr['number']==n and pr['head']['sha']==sha,
+            'PR author, source or head changed')
+    require(pr['base']['ref']=='main', 'Merge mode only accepts PRs targeting main')
+    branch = pr['head']['ref']
+    require(branch not in ('main','master','HEAD') and
+            re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_./-]*',branch),
+            'Refusing reserved or unsupported branch name')
+    git('check-ref-format','refs/heads/'+branch)
+    return branch
+
+
+def merge_validated(n, sha, run):
+    pr = gh(f'pulls/{n}')
+    branch = verify_target(pr,n,sha)
+    require(pr['state']=='open' and not pr.get('merged'), 'PR is no longer open')
+    require(pr.get('mergeable') is True and pr.get('mergeable_state')=='clean',
+            'GitHub merge state is not clean. Retry after checks and reviews.')
+    git('fetch','-q','--no-tags',REMOTE,'refs/heads/main')
+    main = git('rev-parse','FETCH_HEAD').decode().strip()
+    require(main==pr['base']['sha'] and ancestor(main,sha),
+            'Update the PR with current main and validate the new head first')
+    require(validation(n,sha)==run, 'Validation changed before merge')
+    result = gh(f'pulls/{n}/merge','--method','PUT','-f','merge_method=merge','-f','sha='+sha)
+    require(result.get('merged') is True, 'GitHub did not confirm merge')
+    print(f'Merged #{n} into main at {result["sha"][:12]}', flush=True)
+    return branch
+
+
+def cleanup(n,sha,branch):
+    from urllib.parse import quote
+    pr = gh(f'pulls/{n}')
+    require(verify_target(pr,n,sha)==branch and pr.get('merged') is True,
+            'Cannot confirm the merged PR; branch retained')
+    git('fetch','-q','--no-tags',REMOTE,'refs/heads/main')
+    require(ancestor(sha,'FETCH_HEAD'),'Validated commit missing from main; branch retained')
+    ref = 'refs/heads/'+branch
+    remote = git('ls-remote','--heads',REMOTE,ref).decode().split()
+    if not remote:
+        print('Branch already removed:',branch)
+        return
+    require(remote==[sha,ref], 'Source branch moved; refusing deletion')
+    encoded = quote(branch,safe='')
+    require(not gh(f'pulls?state=open&base={encoded}&per_page=1')
+            and not gh(f'pulls?state=open&head=alx%3A{encoded}&per_page=1'),
+            'Another open PR uses this branch; retaining it')
+    require(gh('branches/'+encoded).get('protected') is False,
+            'Protected branch retained')
+    # gh pr merge --delete-branch does not guard a subsequent branch push.
+    # An explicit lease lets the remote reject deletion if the tip moved.
+    env = dict(os.environ, **CLEAN)
+    env['HOME'] = str(Path.home())
+    env['GH_PROMPT_DISABLED'] = '1'
+    sp.run(['git','--git-dir',str(CACHE),'-c','credential.helper=',
+            '-c','credential.helper=!gh auth git-credential',
+            'push','--force-with-lease='+ref+':'+sha,REMOTE,':'+ref],
+           cwd=D,env=env,check=True,timeout=90)
+    print('Deleted remote branch',branch)
+
+
 def update(args):
     installed = WORKER.read_bytes()
     catalog = candidates()
     require(catalog, 'No eligible PRs')
     fetch(catalog)
     n, sha = select(catalog, installed, args.pr)
-    if n is None or blob(sha)==installed:
+    merging = getattr(args,'merge',False) and args.action=='apply'
+    if merging and n is not None:
+        candidate = api('/'+str(n))
+        if candidate.get('merged_at'):
+            merging = False
+        else:
+            verify_target(candidate,n,sha)
+    if n is None or (blob(sha)==installed and not merging):
         print('Worker already current on eligible lineage', sha[:12])
         return
     print(f'Candidate #{n} {sha}', flush=True)
@@ -202,24 +276,29 @@ def update(args):
     require(validation(n,sha)==run, 'Validation changed during local tests. Retry later.')
     with locked('worker.lock'):
         require(WORKER.read_bytes()==installed,'Worker changed while testing')
+        if merging:
+            branch = merge_validated(n,sha,run)
         if not UPDATER.exists():
             atomic(UPDATER, Path(__file__).read_bytes(), 0o700)
-        atomic(D/'swarm.previous', installed, 0o700)
-        atomic(WORKER, blob(sha), 0o700)
+        if blob(sha)!=installed:
+            atomic(D/'swarm.previous', installed, 0o700)
+            atomic(WORKER, blob(sha), 0o700)
         try:
             atomic(D/'installed.sha',(sha+'\n').encode())
         except Exception:
             atomic(WORKER,installed,0o700)
             raise
         (D/'probe-qwen4-ok').unlink(missing_ok=True)
-    print(f'Installed #{n} {sha[:12]}. Previous worker saved as swarm.previous.')
+    print(f'Installed #{n} {sha[:12]}.')
+    if merging:
+        cleanup(n,sha,branch)
 
 
 def systemctl(*args):
     sp.run(['systemctl','--user',*args],check=True)
 
 
-def enable():
+def enable(merge=False):
     UNITS.mkdir(exist_ok=True,parents=True)
     units = {'service':"""[Unit]
 Description=Test and install eligible swarm PR updates
@@ -239,6 +318,15 @@ OnUnitInactiveSec=30min
 [Install]
 WantedBy=timers.target
 """}
+    if merge:
+        import shutil
+        cli = shutil.which('gh')
+        require(cli and re.fullmatch(r'/[a-zA-Z0-9_./-]+',cli),'Install gh on the worker host')
+        gh('pulls?state=open&per_page=1')
+        sp.run([cli,'auth','status','--hostname','github.com'],check=True,
+               stdout=sp.DEVNULL,stderr=sp.DEVNULL)
+        units['service'] = units['service'].replace('update.py apply',
+            'update.py apply --merge\nEnvironment=PATH='+str(Path(cli).parent)+':/usr/local/bin:/usr/bin:/bin')
     for ext in units:
         path = UNITS/(UNIT+'.'+ext)
         require(not path.exists() or path.read_text().startswith(MARK+'\n'), 'Existing unmanaged unit')
@@ -256,12 +344,15 @@ def main():
     parser.add_argument('action',nargs='?',default='check',
                         choices=('check','apply','enable','disable','status','rollback'))
     parser.add_argument('--pr',type=int)
+    parser.add_argument('--merge',action='store_true',
+                        help='Merge validated main PRs via gh and delete the remote source branch')
     args=parser.parse_args()
+    require(not args.merge or args.action in ('enable','apply'),'--merge requires enable or apply')
     require(args.pr is None or args.action in ('check','apply'),'--pr requires check or apply')
     require((D/'.owned-v1').is_file() and WORKER.is_file(),'Install the managed worker first')
     with locked('update.lock'):
         if args.action=='enable':
-            enable()
+            enable(args.merge)
         elif args.action=='disable':
             systemctl('disable','--now',UNIT+'.timer')
         elif args.action=='status':

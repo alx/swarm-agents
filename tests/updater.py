@@ -101,3 +101,63 @@ with tempfile.TemporaryDirectory() as td:
             u.main()
         assert u.WORKER.read_text()=='# old worker'
     print('Updater checks passed')
+
+    # Merge a locally validated head using fake gh and real Git push leases.
+    git('branch','-f','main',old)
+    git('branch','swarm/test',new)
+    target=pr(15,new)
+    target['base'].update(ref='main',sha=old)
+    target['head'].update(ref='swarm/test')
+    target.update(mergeable=True,mergeable_state='clean',merged=False)
+    calls=[]
+    def fake_gh(path,*args):
+        calls.append((path,args))
+        if path=='pulls/15':
+            return target
+        if path=='pulls/15/merge':
+            assert args==('--method','PUT','-f','merge_method=merge','-f','sha='+new)
+            assert u.WORKER.read_bytes()==b'# old worker'
+            git('update-ref','refs/heads/main',new,old)
+            target.update(merged=True,state='closed',merged_at='today')
+            return {'merged':True,'sha':new}
+        if path.startswith('pulls?'):
+            return []
+        if path=='branches/swarm%2Ftest':
+            return {'protected':False}
+        raise AssertionError(path)
+
+    args.merge=True
+    rows[-1]=target
+    with patch.object(u,'gh',fake_gh),patch.object(u,'test',side_effect=RuntimeError('test failure')):
+        reject(lambda:u.update(args))
+        assert not calls
+    with patch.object(u,'gh',fake_gh),patch.object(u,'test',lambda sha:None):
+        with patch.object(u,'github_json',return_value=response([dict(good,conclusion='failure')])):
+            reject(lambda:u.update(args))
+        assert not calls
+        with patch.dict(target['base'],ref='other'):
+            reject(lambda:u.update(args))
+        with patch.dict(target,mergeable_state='blocked'):
+            reject(lambda:u.update(args))
+        with patch.dict(target['head'],sha=old):
+            reject(lambda:u.update(args))
+        assert not any(path.endswith('/merge') for path,_ in calls)
+        u.update(args)
+        assert not git('branch','--list','swarm/test')
+        assert git('rev-parse','main')==new
+        assert u.WORKER.read_bytes()==(ROOT/'swarm.py').read_bytes()
+        u.update(args)
+        assert sum(path.endswith('/merge') for path,_ in calls)==1
+        git('branch','swarm/test',alt)
+        reject(lambda:u.cleanup(15,new,'swarm/test'))
+        assert git('rev-parse','swarm/test')==alt
+        git('branch','-f','swarm/test',new)
+        with patch.object(u,'gh',lambda path,*a: target if path=='pulls/15' else [True]):
+            reject(lambda:u.cleanup(15,new,'swarm/test'))
+        assert git('rev-parse','swarm/test')==new
+    print('Merge checks passed')
+    with patch.object(u,'systemctl'),patch.object(u,'gh',fake_gh),patch.object(u.sp,'run'),patch('shutil.which',return_value='/usr/bin/gh'):
+        u.enable(True)
+        assert 'update.py apply --merge' in (u.UNITS/(u.UNIT+'.service')).read_text()
+        u.enable(False)
+        assert '--merge' not in (u.UNITS/(u.UNIT+'.service')).read_text()
