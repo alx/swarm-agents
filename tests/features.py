@@ -148,3 +148,11 @@ with tempfile.TemporaryDirectory() as home:
     (s.D/'parallel-0.json').write_text(json.dumps(dict(pid=99,job=13,role='planner',started=s.time.time())))
     assert s.parallel_status(['99'])[0]['job']==13
     assert not s.parallel_status(['98'])
+
+    reject(lambda:s.gpu(['add','gpu','-oOption=bad']))
+    s.gpu(['add','lab','tester@lab'])
+    with patch.object(s.sp,'run',return_value=subprocess.CompletedProcess([],0,'5000,8192,49,12')):
+        s.sample_gpus()
+    assert s.gpu_rows()[0]['temp_c']==49
+    s.gpu(['remove','lab'])
+

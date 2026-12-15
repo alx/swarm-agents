@@ -314,3 +314,9 @@ Heartbeat checks local models every minute. The Inkling service maintains a loop
 Local routes reserve 2,560 tokens for instructions and output and estimate one token per UTF-8 input byte. This deliberately conservative estimate can skip prompts that would fit. If no window is advertised the default is 8,192. Existing cloud routing and spending policies apply to fallback calls.
 
 Processes polls the active parallel slots every five seconds. Each row identifies the job, current role, attempted backend and elapsed seconds for the stage.
+
+### gpu
+
+`gpu [add ALIAS USER@HOST | remove ALIAS]`
+
+Register only trusted SSH destinations with working key authentication. Example: swarm gpu add fami alx@100.116.97.99. Run swarm nodes ping or enable the heartbeat service. Backends shows numeric samples without SSH account names.
