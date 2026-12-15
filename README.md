@@ -46,3 +46,21 @@ These checks are explicit and advisory. Neither changes job state, repairs files
 ### Review policy
 
 The worker computes the verdict from the highest validated severity. Critical findings require human review. Major findings request revision. Minor and informational findings are advisory. Empty findings mean acceptance. No verdict grants permission to publish.
+
+## Role routing
+
+Without a routes file the original local provider remains the sole route. To enable fallback, create a private ~/.local/share/lamai-swarm/routes.json. Replace sample hosts, ports and model IDs with your own. Each route is tried once per request in order. Connection failures, unavailable local models, deadlines and failed or empty Pi responses advance to the next route. All down pauses a queue step for explicit retry. Malformed application JSON follows the existing validation policy.
+
+```json
+{
+  "default": ["primary", "secondary", "proxy"],
+  "roles": {"reviewer": ["secondary", "primary", "proxy"]},
+  "backends": {
+    "primary": {"provider":"gpu-host","host":"gpu-host","port":8081,"model":"qwen4"},
+    "secondary": {"provider":"other","host":"other","port":8080,"url":"http://other:8080/v1","model":"local-model","timeout":120},
+    "proxy": {"provider":"gateway","host":"example.org","port":443,"url":"https://example.org/v1","model":"remote-model","cloud":true,"key_env":"GATEWAY_KEY"}
+  }
+}
+```
+
+Local URLs must expose an unauthenticated models list. Omit url to reuse a named Pi provider. Only add trusted endpoints. Remove proxy from both lists if you want local-only operation. Cloud routes send selected snapshots and prompts and may incur costs on retries. Use HTTPS and a key variable available to the invoking process, including systemd for unattended use. Set provider-side spending limits. Never store keys in routes.json. Default Pi deadline is 180 seconds per attempt. Roles include planner, developer, reviewer and probe. Run `swarm workers reviewer` for availability without inference and `swarm probe` to exercise routing. Run `python3 tests/routes.py` from the checkout for loopback tests.

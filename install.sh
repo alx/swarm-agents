@@ -30,7 +30,7 @@ esac
 for x in pi git python3; do command -v "$x"; done
 python3 -I -c 'import sqlite3,sys; assert sys.version_info >= (3,9)'
 [[ -r "$HOME/.pi/agent/models.json" ]]
-echo "Private worker: $D/swarm. Direct Qwen4 only. No changes to Pi or Herdr."
+echo "Private worker: $D/swarm. Local routing with optional routes.json. No changes to Pi or Herdr."
 if [[ ${1:-} == --enable-timer ]]; then
   [[ -f "$D/.owned-v1" && -f "$D/probe-qwen4-ok" ]] || { echo "Install and run swarm probe first"; exit 1; }
   mkdir -p "$U"
