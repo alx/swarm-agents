@@ -185,3 +185,7 @@ python3 -I "$D/update.py" apply
 ```
 
 If validation is pending, wait for the workflow to finish and retry. After success, use `swarm update enable`. This gate does not require the prior stacked PRs to have their own runs. CI tests the cumulative candidate.
+
+### Dashboard dependency recovery
+
+If web-env already contains Python but lacks pip, rerun `swarm web enable`. It reuses that environment and uses `uv pip install --python` when uv is on PATH. Otherwise it attempts `ensurepip` in the virtual environment. On Debian or Ubuntu with neither available, install uv or the python3-venv package matching /usr/bin/python3. Flask and Waitress must import in the service interpreter before restart. No global pip installation is needed.
