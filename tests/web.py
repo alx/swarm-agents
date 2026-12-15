@@ -50,6 +50,10 @@ with tempfile.TemporaryDirectory() as h:
     decision=dict(csrf=csrf,job=1,key=key,action='feedback',note='Add tests')
     assert client.post('/decision',data=decision).status_code==303
     assert client.post('/decision',data=decision).status_code==409
+    order=dict(csrf=csrf,role='planner',order='primary')
+    assert client.post('/routing',data=dict(order,order='unknown')).status_code==409
+    assert client.post('/routing',data=order).status_code==303
+    assert client.get('/routing').json['roles']=={'planner':['primary']}
     s.lock()
     s.mark_active('qa')
     status=client.get('/status').json

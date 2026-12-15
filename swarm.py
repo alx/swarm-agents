@@ -1239,6 +1239,26 @@ def web_app(token):
             abort(409,'Change refused or worker busy. Refresh and retry.')
         return redirect('/#'+tab,303)
 
+    @app.get('/routing')
+    def route_summary():
+        try:
+            cfg=json.loads((D/'routes.json').read_text())
+            return jsonify(aliases=list(cfg['backends']),default=cfg['default'],roles=cfg.get('roles',{}))
+        except FileNotFoundError:
+            return jsonify(aliases=['primary'],default=['primary'],roles={})
+
+    @app.post('/routing')
+    def set_routing():
+        f=request.form
+        if f['role']=='adaptive':
+            if f['order'] not in ('on','off'):
+                abort(400)
+            return control(['adaptive',f['order']],'routing')
+        names=f['order'].split()
+        if not 1<=len(names)<=8:
+            abort(400)
+        return control(['fallback','order',f['role'],*names],'routing')
+
     @app.post('/decision')
     def decision():
         f=request.form
@@ -1381,7 +1401,7 @@ LOGIN_HTML=WEB_STYLE+"""<h1>Swarm / Sign in</h1><form method="post"><label>Local
 <input name="token" type="password" required autofocus><p><button>Sign in</button></p></form>"""
 WEB_HTML=WEB_STYLE+"""<header><h1>Swarm <b>/</b> Operations</h1><small id="clock">Connecting…</small>
 <form action="/logout" method="post"><input type="hidden" name="csrf" value="{{csrf}}"><button>Sign out</button></form></header>
-<nav>{% for key,name in [('overview','Overview'),('process','Processes'),('jobs','Jobs'),('new','New task'),('deploy', 'Deployments'),('live', 'Backends'),('diagnostics','Diagnostics')] %}<a href="#{{key}}">{{name}}</a>{% endfor %}</nav>
+<nav>{% for key,name in [('overview','Overview'),('process','Processes'),('jobs','Jobs'),('new','New task'),('deploy', 'Deployments'),('live', 'Backends'),('routing', 'Routing'),('diagnostics','Diagnostics')] %}<a href="#{{key}}">{{name}}</a>{% endfor %}</nav>
 <div id="warning"></div>
 <section id="overview"><div id="cards" class="row"></div><h2>Queue</h2><div id="counts" class="row"></div><h2>Services</h2><pre id="services"></pre></section>
 <section hidden id="process"><h2>Active worker and child processes</h2><pre id="active"></pre><h2>Deferred jobs</h2><div class="scroll" id="wait"></div><h2>Recent activity · UTC</h2><div class="scroll" id="events"></div></section>
@@ -1401,6 +1421,13 @@ WEB_HTML=WEB_STYLE+"""<header><h1>Swarm <b>/</b> Operations</h1><small id="clock
 {% else %}Register a repository via SSH using <code>swarm web allow /absolute/project/path</code>, then reload.{% endif %}</section>
 <section hidden id="deploy"><h2>Deployments</h2><pre id="version"></pre><div id="installs"></div></section>
 <section hidden id="live"><h2>Backends</h2><p>Local model listings · 30s cache · no inference calls</p><div id="models"></div></section>
+<section hidden id="routing"><h2>Routing</h2><pre id="orders"></pre>
+<p>Enter registered aliases in priority order, separated by spaces. Cloud aliases may send task content outside your network.</p>
+<form action="/routing" method="post"><input type="hidden" name="csrf" value="{{csrf}}">
+<select name="role">{% for r in ['default','planner','developer','explorer','reviewer','repair','probe'] %}<option>{{r}}</option>{% endfor %}</select>
+<input name="order" required placeholder="primary secondary"><button>Save order</button></form>
+<form action="/routing" method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="role" value="adaptive">
+<button name="order" value="on">Enable adaptive routing</button><button name="order" value="off">Disable adaptive routing</button></form></section>
 <section hidden id="diagnostics"><h2>Shareable diagnostic summary</h2><p>Review before sharing. Excludes task text, project names, credentials, endpoint names and source files.</p>
 <button id="copy">Copy diagnostics</button><pre id="report"></pre></section>
 <script src="/app.js"></script>"""
@@ -1453,6 +1480,7 @@ async function refresh(){
   el('version').textContent='Installed candidate '+i.installed+' · Timer '+i.update_timer;
   table('installs',deployments,['utc','action','pr','commit']);
   if(!el('live').hidden) get('/backends').then(rows=>table('models',rows,['provider','model','roles','state','ms'])).catch(()=>el('models').textContent='Monitor unavailable');
+  if(!el('routing').hidden) el('orders').textContent=JSON.stringify({...await get('/routing'),adaptive:i.adaptive},null,2);
   el('report').textContent=JSON.stringify(i,null,2);
  }catch(e){el('warning').textContent='Dashboard disconnected. Retrying…'}
  finally{setTimeout(refresh,5000)}
