@@ -38,3 +38,35 @@ ANSWER='[{"path":"a.txt","old":"old","new":"new"}]' "$s" run
 grep -qx old "$r/a.txt"
 grep -qx new "$HOME"/repo-*/a.txt
 "$s" list | grep '1 review'
+ANSWER='{"verdict":"revise","findings":["Missing compatibility test"]}' "$s" review 1 | grep revise
+"$s" diff 1 | grep '^+new'
+"$s" add "$r" change a.txt
+ANSWER='{"path":"a.txt","evidence":"old","diagnosis":"Old value present","changes":["Replace old with new"],"tests":["Check file contains new"]}' "$s" run
+"$s" feedback 2 "Keep the original behavior"
+"$s" show 2 | grep 'Keep the original behavior'
+if "$s" approve 2; then exit 1; fi
+if "$s" qa 1; then exit 1; fi
+"$s" cancel 2
+echo 'value = 1' > "$r/module.py"
+echo 'import unittest, module
+class Tests(unittest.TestCase):
+    def test_value(self):
+        self.assertEqual(module.value, 2)' > "$r/test_module.py"
+git -C "$r" add .
+git -C "$r" -c user.email=test@example.com -c user.name=test commit -qm fixture
+"$s" add "$r" update module.py test_module.py
+ANSWER='{"path":"module.py","evidence":"value = 1","diagnosis":"Incorrect value","changes":["Use value two"],"tests":["Verify value"]}' "$s" run
+"$s" approve 3
+ANSWER='[{"path":"module.py","old":"value = 1","new":"value = 2"}]' "$s" run
+# Run only our own fixture through the exact unittest bootstrap.
+cat > "$HOME/docker" <<'PY'
+#!/usr/bin/python3
+import sys,tempfile,subprocess
+assert {'--network=none','--read-only','--cap-drop=ALL','--pull=never'} <= set(sys.argv)
+with tempfile.TemporaryDirectory() as work:
+    sys.exit(subprocess.call([sys.executable,'-B','-c',sys.argv[-1]],cwd=work))
+PY
+chmod +x "$HOME/docker"
+"$s" qa 3
+for f in "$HOME"/repo-lamai-job-3-*/module.py; do echo "value = 3" > "$f"; done
+if "$s" qa 3 2>/dev/null; then exit 1; fi
