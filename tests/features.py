@@ -115,3 +115,8 @@ with tempfile.TemporaryDirectory() as home:
     reject(lambda:s.independent_choices(99,[dict(model='other')]))
     assert s.independent_choices(8,[dict(model='other')])==[dict(model='other')]
 
+
+    cfg={'backends':{'a':{},'b':{},'c':{'cloud':True}}}
+    assert s.calibration_order(['a','c','b'],cfg,{'b':.5})==['b','c','a']
+    reject(lambda:s.calibrate(['planner','--cloud']))
+

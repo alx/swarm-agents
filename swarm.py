@@ -945,10 +945,10 @@ def dashboard():
              f"{duration} {row['backend']}")
 
 
-def manage_routes(args):
+def manage_routes(args,already_locked=False):
     """Edit only private routing metadata. Never store API key values."""
     from urllib.parse import urlsplit
-    lock()
+    if not already_locked: lock()
     path = D/'routes.json'
     if path.exists():
         config = json.loads(path.read_text())
@@ -1980,6 +1980,47 @@ def independent(args):
     print('Independent review','on' if p.exists() else 'off')
 
 
+def calibration_order(names,config,scores):
+    order=list(names)
+    local=[i for i,name in enumerate(names) if not config['backends'][name].get('cloud')]
+    ranked_names=sorted((names[i] for i in local),key=lambda name:scores.get(name,float('inf')))
+    for position,name in zip(local,ranked_names):
+        order[position]=name
+    return order
+
+
+def calibrate(args):
+    check(args and args[0] in SPECIALISTS and args[1:] in ([],['--apply']),'calibrate ROLE [--apply]')
+    role=args[0]
+    lock()
+    path=D/'routes.json'
+    check(path.exists(),'Register local aliases first')
+    cfg=json.loads(path.read_text())
+    names=cfg.get('roles',{}).get(role,cfg['default'])
+    fixtures={'reviewer':{'findings':[]},'planner':{'path':'x.py','evidence':'x=1','changes':['Set x to 2']},
+              'explorer':{'evidence':[{'path':'x.py','quote':'x=1'}]},
+              'developer':[{'path':'x.py','old':'x=1','new':'x=2'}]}
+    expected=fixtures.get(role,fixtures['developer'])
+    prompt='Return only the JSON value below, without Markdown. Synthetic '+role+' format check.\n'+json.dumps(expected)
+    scores={}
+    for name,spec in zip(names,routes(role)):
+        if spec.get('cloud'): continue
+        start=time.monotonic()
+        try:
+            check(json.loads(backend(spec,prompt,role))==expected,'Unexpected JSON')
+            scores[name]=time.monotonic()-start
+            outcome='ready'
+        except FAILURES as exc:
+            outcome=type(exc).__name__
+        record('calibrate-'+role,outcome,describe(spec),start)
+        print(name,outcome,round(time.monotonic()-start,3),'seconds')
+    check(scores,'No local route passed. Order unchanged.')
+    order=calibration_order(names,cfg,scores)
+    print(role,'recommended',*order)
+    if args[1:]:
+        manage_routes(['order',role,*order],already_locked=True)
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -2004,6 +2045,7 @@ def main(args):
     if cmd=='issue': return issue(a)
     if cmd=='campaign': return campaign(a)
     if cmd=='independent': return independent(a)
+    if cmd=='calibrate': return calibrate(a)
     if cmd=='health': return health()
     if cmd=='adaptive': return adaptive(a)
     if cmd=='cloud': return cloud_command(a)
@@ -2133,6 +2175,7 @@ def main(args):
     print('issue REPO NUMBER FILE ...')
     print('campaign [create NAME "task" REPO FILE [REPO FILE ...] | pause|resume|remove NAME]')
     print('independent [on|off]')
+    print('calibrate ROLE [--apply]')
     print('automation status|pause|resume')
     print('web enable|allow REPO|status|token|disable')
     print('learn ID accept|reject "practice"')
