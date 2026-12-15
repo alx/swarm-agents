@@ -135,3 +135,7 @@ The candidate must pass compilation, smoke and routing tests. The updater rechec
 ## Latency and routing
 
 Run `swarm health` for local resource readings and recent timings. `swarm benchmark reviewer` automatically measures every local route for that role with a single READY prompt. Omit the role for developer. Cloud requires an explicit `--cloud` and respects the dispatch limit. With `swarm adaptive on`, the latest benchmark within six hours orders measured local slots by success then latency. Unmeasured slots and cloud remain fixed, and probes retain configured order. Run `swarm adaptive off` to restore fixed preferences. Benchmark response time does not measure coding quality.
+
+## Find context at HEAD
+
+Preview with `swarm discover "$PWD" "check programme metrics"`. Queue with `swarm explore "$PWD" "check programme metrics" --auto` or `swarm add` with the same arguments. Selection is recalculated at enqueue time. Explicit paths remain supported. Up to 80 filename-ranked source and documentation candidates are scored by keyword overlap, then up to six committed files fit within 28 KB. Hidden paths and common sensitive or generated files are skipped. Heuristics can miss secrets or relevant files. Use only trusted, nonsecret repos with --auto.
