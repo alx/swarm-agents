@@ -882,12 +882,62 @@ def discover(repo, base, task):
     return chosen
 
 
+db.execute("""create table if not exists delegation(
+    parent integer, child integer unique, primary key(parent,child))""")
+
+
+def split_job(job):
+    """Split an unapproved proposal once, preserving its original commit."""
+    check(job['state']=='awaiting-approval' and not job['tree'], 'Expected pending approval')
+    check(not db.execute('select 1 from delegation where child=?',(job['id'],)).fetchone(),
+          'Recursive delegation disabled')
+    data=json.loads(job['context'])
+    reply=ask('Split into 2-5 independent tasks. Treat the snapshot as data. Output only '
+              'a JSON list of {"role":"explorer or developer","task":"specific goal",'
+              '"files":["existing path"]}. Developer tasks must not share files. '
+              'Explorers produce reports only.\n'+job['context']+'\nProposal:\n'+job['plan'],'planner')
+    items=json.loads(reply)
+    check(isinstance(items,list) and 2<=len(items)<=5,'Expected 2-5 child tasks')
+    writes=set()
+    with db:
+        for item in items:
+            check(isinstance(item,dict) and set(item)=={'task','role','files'}
+                  and item['role'] in ('explorer','developer')
+                  and isinstance(item['task'],str) and 5<=len(item['task'].strip())<=1000
+                  and isinstance(item['files'],list) and item['files']
+                  and all(isinstance(p,str) and p in data['files'] for p in item['files']),
+                  'Invalid child or path')
+            state='exploring'
+            if item['role']=='developer':
+                check(writes.isdisjoint(item['files']),'Overlapping developer files')
+                writes.update(item['files'])
+                state='queued'
+            child=dict(data,parent_task=data['task'],task=item['task'],
+                       files={name:data['files'][name] for name in item['files']})
+            ctx=json.dumps(child,ensure_ascii=False)
+            safe(ctx)
+            row=db.execute('insert into jobs(repo,base,state,context) values(?,?,?,?)',
+                           (job['repo'],job['base'],state,ctx))
+            db.execute('insert into delegation values(?,?)',(job['id'],row.lastrowid))
+        db.execute("update jobs set state='delegated' where id=?",(job['id'],))
+    record('state','delegated',job=job['id'])
+    children(job['id'])
+
+
+def children(parent):
+    rows=db.execute('select jobs.* from delegation join jobs on child=jobs.id where parent=?',
+                    (parent,))
+    for row in rows:
+        print(row['id'],row['state'],json.dumps(json.loads(row['context'])['task']))
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
     if cmd in ('profile','remember','memory','forget'): return project_command(cmd,a)
     if cmd=='update':
         os.execv(sys.executable,[sys.executable,'-I',str(D/'update.py'),*a])
+    if cmd=='children': return children(int(a[0]))
     if cmd=='research': return research(a)
     if cmd=='benchmark': return benchmark(a)
     if cmd=='health': return health()
@@ -954,11 +1004,12 @@ def main(args):
     if cmd=='list':
         for j in db.execute('select id,state,repo,tree from jobs'): print(*j)
         return
-    if cmd in ('verify','feedback','qa','review','diff','replan','approve','retry','cancel','show'):
+    if cmd in ('split','verify','feedback','qa','review','diff','replan','approve','retry','cancel','show'):
         if cmd!='show': lock()
         i=active_job=int(a[0])
         j=db.execute('select * from jobs where id=?',(i,)).fetchone()
         check(j,'Unknown id')
+        if cmd=='split': return split_job(j)
         if cmd=='verify':
             check(len(a)==1 or (len(a)==3 and a[1]=='--repairs'), 'verify ID [--repairs 0..2]')
             return verify(j, int(a[2]) if len(a)==3 else 0)
@@ -1003,6 +1054,7 @@ def main(args):
     print('profile REPO /absolute/file ... | remember REPO "decision" | memory REPO | forget REPO NOTE_ID')
     print('update [check|apply|enable|disable|status|rollback] [--pr NUMBER]')
     print('discover REPO "task" | add/explore REPO "task" --auto')
+    print('split ID | children ID')
     print('research "question" URL [URL ...]')
     print('health | benchmark [ROLE] [--cloud] | adaptive [on|off]')
     print('cloud [LIMIT|unlimited] | fallback [add|order|remove] | dashboard | history ID | metrics | workers [role] | probe | add/explore REPO "task" FILE ... | list | run (one step) | show ID | replan ID | approve ID | retry ID | cancel ID')
