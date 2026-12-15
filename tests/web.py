@@ -35,6 +35,13 @@ with tempfile.TemporaryDirectory() as h:
     assert client.get('/job/1').json['state']=='queued'
     (work/'installed.sha').write_text('a'*40)
     assert client.get('/status').json['info']['installed']=='a'*40
+    (work/'provider').write_text('test')
+    original=s.backend
+    calls=[]
+    s.backend=lambda spec:calls.append(spec)
+    assert client.get('/backends').json[0]['state']=='model listed'
+    assert len(client.get('/backends').json)==len(calls)==1
+    s.backend=original
     s.lock()
     s.mark_active('qa')
     status=client.get('/status').json
