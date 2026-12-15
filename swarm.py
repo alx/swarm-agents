@@ -303,6 +303,8 @@ def workers(role):
 
 
 def ask(prompt, role='developer'):
+    if role in SPECIALISTS:
+        prompt=specialize(role,prompt)
     safe(prompt)
     mark_active(role)
     for spec in ranked(role):
@@ -1700,6 +1702,31 @@ def pressure(args):
     print('enabled' if path.exists() else 'disabled',pressure_reasons() or 'ready')
 
 
+SPECIALISTS=('planner','developer','explorer','reviewer','repair')
+
+
+def specialize(role,prompt):
+    path=D/('specialist-'+role)
+    if not path.exists(): return prompt
+    return ('Role guidance, subject to the required response format and task constraints:\n'
+            +path.read_text()+'\n'+prompt)
+
+
+def specialist(args):
+    if not args: return print(*SPECIALISTS)
+    role,*rest=args
+    check(role in SPECIALISTS,'Unknown role')
+    path=D/('specialist-'+role)
+    if rest:
+        lock()
+        if rest==['reset']: path.unlink(missing_ok=True)
+        else:
+            check(len(rest)==2 and rest[0]=='set' and 1<=len(rest[1].strip())<=1500,'Expected set and bounded text')
+            safe(rest[1])
+            path.write_text(rest[1])
+    print(role,path.read_text() if path.exists() else 'default instructions')
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -1718,6 +1745,7 @@ def main(args):
     if cmd=='providers': return providers(a)
     if cmd=='circuits': return circuits(a)
     if cmd=='pressure': return pressure(a)
+    if cmd=='specialist': return specialist(a)
     if cmd=='health': return health()
     if cmd=='adaptive': return adaptive(a)
     if cmd=='cloud': return cloud_command(a)
@@ -1841,6 +1869,7 @@ def main(args):
     print('providers discover | models PROVIDER | import ALIAS PROVIDER MODEL')
     print('circuits [ROLE]')
     print('pressure [on|off]')
+    print('specialist ROLE [set "instructions"|reset]')
     print('automation status|pause|resume')
     print('web enable|allow REPO|status|token|disable')
     print('learn ID accept|reject "practice"')
