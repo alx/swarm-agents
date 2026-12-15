@@ -1,0 +1,35 @@
+name: Swarm validation
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+concurrency:
+  group: swarm-validation-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  validate:
+    name: Validate exact PR head
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Confirm commit
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+      - name: Compile and check shell syntax
+        run: |
+          python3 -m py_compile swarm.py update.py tests/*.py
+          bash -n install.sh
+          bash -n tests/smoke.sh
+      - name: Exercise upgrades, queue, routing, verification and rollback
+        run: python3 tests/updater.py
+      - name: Test Flask and Waitress
+        run: |
+          python3 -m venv "$RUNNER_TEMP/web"
+          "$RUNNER_TEMP/web/bin/pip" install 'Flask>=3.1,<4' 'waitress>=3.0.2,<4'
+          "$RUNNER_TEMP/web/bin/python" tests/web.py
