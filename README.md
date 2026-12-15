@@ -268,3 +268,5 @@ Opt in with swarm budget 100 10 for a daily USD 1 reservation budget and 10 cent
 `issue REPO NUMBER FILE ...`
 
 Use the authenticated gh CLI to import one open issue per commit from the local origin. Selected committed files and issue text enter the explorer context. Inspect issue contents for secrets first. No remote writes or automatic implementation.
+
+Deployments accepts typed UPDATE to trigger the managed service with its existing merge policy, or ROLLBACK to invoke the trusted helper. Rollback disables the update timer and restores worker code only. Check the user journal and restart the web service after a change.

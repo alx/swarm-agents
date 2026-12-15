@@ -1237,6 +1237,7 @@ def web_snapshot():
               free_gib=round(shutil.disk_usage(D).free/2**30,1),
               task_timer=service_state('lamai-swarm.timer'),
               update_timer=service_state('lamai-swarm-update.timer'),
+              updater=service_state('lamai-swarm-update.service'),
               worker=current['state'],role=current.get('role'),queue=counts,
               deferred=len(delays),cloud_attempts_today=usage,
               adaptive=Path('adaptive').exists(),
@@ -1384,6 +1385,26 @@ def web_app(token):
         if not 2<=len(selected)<=4 or any(p not in projects for p in selected):
             abort(400)
         return control(['compare',request.form['question'],*selected],'jobs')
+
+    @app.post('/deployment')
+    def deployment():
+        action=request.form.get('action')
+        if action=='rollback':
+            if request.form.get('confirm')!='ROLLBACK':
+                abort(400,'Type ROLLBACK to confirm.')
+            return control(['update','rollback'],'deploy')
+        if action!='update' or request.form.get('confirm')!='UPDATE':
+            abort(400,'Type UPDATE to run the configured update service.')
+        unit='lamai-swarm-update.service'
+        path=Path.home()/'.config/systemd/user'/unit
+        if not path.is_file() or '# managed by swarm-agents update.py' not in path.read_text().splitlines():
+            abort(409,'Managed updater service required.')
+        try:
+            sp.run(['systemctl','--user','start','--no-block',unit],
+                   check=True,timeout=8,capture_output=True)
+        except (OSError,sp.SubprocessError):
+            abort(409,'Update service unavailable')
+        return redirect('/#deploy',303)
 
     @app.post('/decision')
     def decision():
@@ -1545,7 +1566,12 @@ WEB_HTML=WEB_STYLE+"""<header><h1>Swarm <b>/</b> Operations</h1><small id="clock
 <label>Committed paths separated by spaces, or --auto for discovery</label><input name="files" placeholder="README.md" required>
 <p>Use nonsecret files only. Configured inference routes may receive the selected content.</p><button>Queue task</button></form>
 {% else %}Register a repository via SSH using <code>swarm web allow /absolute/project/path</code>, then reload.{% endif %}</section>
-<section hidden id="deploy"><h2>Deployments</h2><pre id="version"></pre><div id="installs"></div></section>
+<section hidden id="deploy"><h2>Deployments</h2><pre id="version"></pre><p>UPDATE starts the existing validation service, including merge if configured. ROLLBACK restores the previous worker and disables auto-updates. Restart the dashboard via SSH to load changed code.</p>
+<form action="/deployment" method="post"><input type="hidden" name="csrf" value="{{csrf}}">
+<input name="confirm" required placeholder="Type UPDATE or ROLLBACK">
+<button name="action" value="update">Run updater</button>
+<button name="action" value="rollback">Restore previous worker</button></form>
+<div id="installs"></div></section>
 <section hidden id="live"><h2>Backends</h2><p>Local model listings · 30s cache · no inference calls</p><div id="models"></div></section>
 <section hidden id="routing"><h2>Routing</h2><pre id="orders"></pre>
 <p>Enter registered aliases in priority order, separated by spaces. Cloud aliases may send task content outside your network.</p>
@@ -1613,7 +1639,7 @@ async function refresh(){
   el('active').textContent=JSON.stringify(c,null,2);
   table('wait',delays,['job','attempts','due']);table('events',events,['at','job','role','backend','outcome','duration_ms']);
   table('list',jobs,['id','state','project','task','base']);
-  el('version').textContent='Installed candidate '+i.installed+' · Timer '+i.update_timer;
+  el('version').textContent='Installed candidate '+i.installed+' · Timer '+i.update_timer+' · Service '+i.updater;
   table('installs',deployments,['utc','action','pr','commit']);
   if(!el('live').hidden) get('/backends').then(rows=>table('models',rows,['provider','model','roles','state','ms'])).catch(()=>el('models').textContent='Monitor unavailable');
   if(!el('routing').hidden) el('orders').textContent=JSON.stringify({...await get('/routing'),adaptive:i.adaptive},null,2);
