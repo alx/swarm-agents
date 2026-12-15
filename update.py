@@ -288,6 +288,10 @@ def update(args):
     merging = getattr(args,'merge',False) and args.action=='apply'
     if merging and n is not None:
         candidate = api('/'+str(n))
+        if not candidate.get('merged_at') and blob(sha)==installed:
+            # The public API can briefly retain the open PR after branch deletion.
+            candidate=gh(f'pulls/{n}')
+            require(candidate['head']['sha']==sha,'PR changed during status check')
         if candidate.get('merged_at'):
             merging = False
         else:

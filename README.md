@@ -222,3 +222,7 @@ Routing can reorder existing backend aliases and toggle adaptive routing. Regist
 After swarm probe and ./install.sh --enable-timer, use swarm automation status|pause|resume or Automation in the console. Pause persists by disabling the managed task timer. Active runs and update checks continue.
 
 swarm stats and Performance summarize the latest 2,000 timed attempts by role and backend. The nearest-rank p95 includes failures. Response rates measure transport reliability separately from verdicts.
+
+Use swarm compare "How do the charts load data?" ~/project-a ~/project-b or the Compare tab. The explorer receives matching committed text from two to four trusted projects together. Check the explorer route before combining private code. Reports require exact citations from each project and include pinned revisions. No edits are scheduled.
+
+After deployment refresh the separately trusted update.py manually and restart lamai-swarm-web.service. On an already installed worker, merge mode rechecks an apparently open PR via gh to handle stale public status after a merge.

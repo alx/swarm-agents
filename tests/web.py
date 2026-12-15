@@ -76,6 +76,19 @@ with tempfile.TemporaryDirectory() as h:
     assert status['jobs'][0]['task']=='Private task'
     assert 'private' not in json.dumps(status['info']).lower()
     s.fd.close()
+    other=Path(h)/'second'
+    subprocess.run(['git','clone','-q',repo,other],check=True)
+    form=dict(csrf=csrf,question='Compare file.py private_source',projects=[str(repo),str(other)])
+    assert client.post('/compare',data=form).status_code==400
+    s.web_command(['allow',str(other)])
+    (other/'file.py').write_text('uncommitted')
+    assert client.post('/compare',data=form).status_code==303
+    ctx=s.db.execute("select context from jobs where repo='comparison'").fetchone()[0]
+    assert 'uncommitted' not in ctx
+    evidence=[dict(path=k,quote='private_source') for k in json.loads(ctx)['files']]
+    report=dict(summary='Similar',evidence=evidence[:1],experiments=['Run tests'],uncertainties=[])
+    with patch.object(s,'ask',side_effect=[json.dumps(report),json.dumps(dict(report,evidence=evidence))]) as ask:
+        assert len(json.loads(s.explore(ctx))['revisions'])==2 and ask.call_count==2
     with socket.socket() as sock:
         sock.bind(('127.0.0.1',0))
         port=sock.getsockname()[1]
