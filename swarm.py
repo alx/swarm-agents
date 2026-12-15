@@ -1076,6 +1076,28 @@ def worker_status():
                 return {'state':'busy'}
 
 
+def monitor_routes():
+    rows={}
+    for role in ('planner','developer','reviewer','explorer','probe'):
+        for spec in routes(role):
+            key=json.dumps(spec,sort_keys=True)
+            if key not in rows:
+                state='cloud · untested'
+                ms=None
+                if not spec.get('cloud'):
+                    start=time.monotonic()
+                    try:
+                        backend(spec)
+                        state='model listed'
+                    except Exception:
+                        state='unavailable'
+                    ms=round(1000*(time.monotonic()-start))
+                rows[key]=dict(provider=spec['provider'],model=spec['model'],
+                               roles=[],state=state,ms=ms)
+            rows[key]['roles'].append(role)
+    return list(rows.values())
+
+
 def web_snapshot():
     with contextlib.closing(sqlite3.connect(D/'queue.sqlite',timeout=4)) as con:
         con.row_factory=sqlite3.Row
@@ -1176,6 +1198,23 @@ def web_app(token):
     @app.get('/status')
     def status():
         return jsonify(web_snapshot())
+
+    import threading
+    monitor_lock=threading.Lock()
+    cache=dict(rows=[],expires=0)
+
+    @app.get('/backends')
+    def live_backends():
+        if time.monotonic()>=cache['expires'] and monitor_lock.acquire(False):
+            try:
+                try:
+                    cache['rows']=monitor_routes()
+                except Exception:
+                    cache['rows']=[dict(state='check route configuration')]
+                cache['expires']=time.monotonic()+30
+            finally:
+                monitor_lock.release()
+        return jsonify(cache['rows'])
 
     @app.get('/job/<int:i>')
     def details(i):
@@ -1322,7 +1361,7 @@ LOGIN_HTML=WEB_STYLE+"""<h1>Swarm / Sign in</h1><form method="post"><label>Local
 <input name="token" type="password" required autofocus><p><button>Sign in</button></p></form>"""
 WEB_HTML=WEB_STYLE+"""<header><h1>Swarm <b>/</b> Operations</h1><small id="clock">Connecting…</small>
 <form action="/logout" method="post"><input type="hidden" name="csrf" value="{{csrf}}"><button>Sign out</button></form></header>
-<nav>{% for key,name in [('overview','Overview'),('process','Processes'),('jobs','Jobs'),('new','New task'),('deploy', 'Deployments'),('diagnostics','Diagnostics')] %}<a href="#{{key}}">{{name}}</a>{% endfor %}</nav>
+<nav>{% for key,name in [('overview','Overview'),('process','Processes'),('jobs','Jobs'),('new','New task'),('deploy', 'Deployments'),('live', 'Backends'),('diagnostics','Diagnostics')] %}<a href="#{{key}}">{{name}}</a>{% endfor %}</nav>
 <div id="warning"></div>
 <section id="overview"><div id="cards" class="row"></div><h2>Queue</h2><div id="counts" class="row"></div><h2>Services</h2><pre id="services"></pre></section>
 <section hidden id="process"><h2>Active worker and child processes</h2><pre id="active"></pre><h2>Deferred jobs</h2><div class="scroll" id="wait"></div><h2>Recent activity · UTC</h2><div class="scroll" id="events"></div></section>
@@ -1335,6 +1374,7 @@ WEB_HTML=WEB_STYLE+"""<header><h1>Swarm <b>/</b> Operations</h1><small id="clock
 <p>Use nonsecret files only. Configured inference routes may receive the selected content.</p><button>Queue task</button></form>
 {% else %}Register a repository via SSH using <code>swarm web allow /absolute/project/path</code>, then reload.{% endif %}</section>
 <section hidden id="deploy"><h2>Deployments</h2><pre id="version"></pre><div id="installs"></div></section>
+<section hidden id="live"><h2>Backends</h2><p>Local model listings · 30s cache · no inference calls</p><div id="models"></div></section>
 <section hidden id="diagnostics"><h2>Shareable diagnostic summary</h2><p>Review before sharing. Excludes task text, project names, credentials, endpoint names and source files.</p>
 <button id="copy">Copy diagnostics</button><pre id="report"></pre></section>
 <script src="/app.js"></script>"""
@@ -1383,6 +1423,7 @@ async function refresh(){
   table('list',jobs,['id','state','project','task','base']);
   el('version').textContent='Installed candidate '+i.installed+' · Timer '+i.update_timer;
   table('installs',deployments,['utc','action','pr','commit']);
+  if(!el('live').hidden) get('/backends').then(rows=>table('models',rows,['provider','model','roles','state','ms'])).catch(()=>el('models').textContent='Monitor unavailable');
   el('report').textContent=JSON.stringify(i,null,2);
  }catch(e){el('warning').textContent='Dashboard disconnected. Retrying…'}
  finally{setTimeout(refresh,5000)}
