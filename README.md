@@ -216,3 +216,5 @@ Deployments shows the installed candidate and up to 50 installs or rollbacks rec
 Backends checks local model listings while the tab is visible. Cloud credentials and inference are never exercised by this view.
 
 Select a pending job in Jobs to approve its plan, cancel it or request revisions. Only registered projects qualify. The CLI rechecks the displayed job under the worker lock.
+
+Routing can reorder existing backend aliases and toggle adaptive routing. Register new URLs and credential references over SSH with swarm fallback add.
