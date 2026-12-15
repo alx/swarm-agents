@@ -307,13 +307,20 @@ def ask(prompt, role='developer'):
         prompt=specialize(role,prompt)
     safe(prompt)
     mark_active(role)
-    for spec in ranked(role):
+    choices=ranked(role)
+    if globals().get('slot_index') and role!='probe':
+        count=next((i for i,x in enumerate(choices) if x.get('cloud')),len(choices))
+        if count>1:
+            n=slot_index%count
+            choices=choices[n:count]+choices[:n]+choices[count:]
+    for spec in choices:
         if role!='probe' and cooling(spec):
             record(role,'cooldown',describe(spec))
             continue
         started = time.monotonic()
         try:
-            answer = backend(spec, prompt, role)
+            with endpoint_slot(spec):
+                answer = backend(spec, prompt, role)
             if role == 'probe':
                 require_backend(answer=='READY','Pi responded but did not return READY')
         except FAILURES as exc:
@@ -587,11 +594,19 @@ def run():
             record('scheduler','deferred-'+','.join(reasons))
             return print('Queue deferred:',*reasons)
     enqueue_audits()
-    j=db.execute("""select jobs.* from jobs left join delays on jobs.id=delays.job
+    candidates=db.execute("""select jobs.* from jobs left join delays on jobs.id=delays.job
                     where state in ('queued','approved','exploring')
-                    and (delays.due is null or delays.due<=?) order by jobs.id limit 1""",
-                 (int(time.time()),)).fetchone()
-    if not j: return print('Queue idle')
+                    and (delays.due is null or delays.due<=?) order by jobs.id limit 100""",
+                 (int(time.time()),)).fetchall()
+    if not candidates: return print('Queue idle')
+    width=int((D/'parallel').read_text()) if (D/'parallel').exists() else 1
+    chosen=distinct_jobs(candidates,width)
+    if len(chosen)==1: return process_job(chosen[0])
+    mark_active('parallel')
+    parallel_jobs(chosen)
+
+
+def process_job(j):
     global active_job
     i=active_job=j['id']
     ctx=j['context']
@@ -1727,6 +1742,64 @@ def specialist(args):
     print(role,path.read_text() if path.exists() else 'default instructions')
 
 
+def parallel(args):
+    p=D/'parallel'
+    if args:
+        check(len(args)==1 and args[0] in ('1','2','3','4'),'Choose 1 to 4 workers')
+        lock()
+        p.write_text(args[0])
+    print('Queue width',p.read_text() if p.exists() else 1)
+
+
+def distinct_jobs(rows,width):
+    check(1<=width<=4,'Invalid queue width')
+    picked={}
+    for row in rows:
+        picked.setdefault(row['repo'],row)
+        if len(picked)==width: break
+    return list(picked.values())
+
+
+@contextlib.contextmanager
+def endpoint_slot(spec):
+    import hashlib
+    key='cloud' if spec.get('cloud') else spec['host'].lower()
+    path=D/('slot-'+hashlib.sha256(key.encode()).hexdigest())
+    with path.open('a') as slot:
+        fcntl.flock(slot,fcntl.LOCK_EX)
+        yield
+
+
+def parallel_jobs(rows):
+    global db
+    # Called only by the single-threaded CLI. Children inherit the parent lock.
+    db.close()
+    children=[]
+    failed=[]
+    try:
+        for index,row in enumerate(rows):
+            sys.stdout.flush()
+            pid=os.fork()
+            if pid:
+                children.append(pid)
+                continue
+            try:
+                globals()['slot_index']=index
+                globals()['held_lock']=globals().pop('fd')
+                db=sqlite3.connect('queue.sqlite',timeout=15)
+                db.row_factory=sqlite3.Row
+                process_job(row)
+                sys.stdout.flush()
+                os._exit(0)
+            except BaseException as exc:
+                print(row['id'],type(exc).__name__,file=sys.stderr,flush=True)
+                os._exit(1)
+    finally:
+        for pid in children:
+            if os.waitpid(pid,0)[1]: failed.append(pid)
+    check(not failed,'Some queue steps failed. Inspect swarm list and history.')
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -1746,6 +1819,7 @@ def main(args):
     if cmd=='circuits': return circuits(a)
     if cmd=='pressure': return pressure(a)
     if cmd=='specialist': return specialist(a)
+    if cmd=='parallel': return parallel(a)
     if cmd=='health': return health()
     if cmd=='adaptive': return adaptive(a)
     if cmd=='cloud': return cloud_command(a)
@@ -1870,6 +1944,7 @@ def main(args):
     print('circuits [ROLE]')
     print('pressure [on|off]')
     print('specialist ROLE [set "instructions"|reset]')
+    print('parallel [1..4]')
     print('automation status|pause|resume')
     print('web enable|allow REPO|status|token|disable')
     print('learn ID accept|reject "practice"')
