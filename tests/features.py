@@ -65,3 +65,9 @@ with tempfile.TemporaryDirectory() as home:
     (root/'pressure/memory').write_text('full avg10=1 avg60=8.0')
     assert set(s.pressure_reasons(root))>={'cpu','memory','ram'}
 
+
+    (s.D/'specialist-reviewer').write_text('Check accessibility')
+    assert 'accessibility' in s.specialize('reviewer','task')
+    assert s.specialize('developer','task')=='task'
+    reject(lambda:s.specialist(['../invalid']))
+

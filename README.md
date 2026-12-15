@@ -244,3 +244,9 @@ Two consecutive failed timed attempts within 90 seconds suppress the provider/mo
 `pressure [on|off]`
 
 Enable to defer swarm run, including manual steps, below 2 GiB available memory or 10 GiB disk, at CPU some PSI ≥35% or memory full PSI ≥5% over 60s, or if metrics are missing. The next invocation rechecks automatically. Disabled initially.
+
+### specialist
+
+`specialist ROLE [set "instructions"|reset]`
+
+Profiles apply to planner, developer, explorer, reviewer and repair. Use swarm fallback order ROLE ALIAS ... to pair instructions with preferred models. Skills do not grant new execution permissions.
