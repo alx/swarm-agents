@@ -72,3 +72,9 @@ Local URLs must expose an unauthenticated models list. Omit url to reuse a named
 ## Bounded verification
 
 Run `swarm verify 3` for Docker QA followed by a fresh review. A failed test or blocking verdict exits nonzero. Use `swarm verify 3 --repairs 2` to allow at most two speculative attempts per invocation. Repairs may send the last 2,000 characters of failing unittest output to the repair route. Use only nonsecret fixtures. Critical findings, invalid responses and infrastructure errors stop the loop. Candidates cannot edit test modules and must pass both stages. A successful candidate is saved as a private patch after checking it against the current worktree. Inspect the printed file and use `git apply /absolute/path.patch` from that worktree if satisfied. Rerun verification after applying. No automatic changes to the worktree, commits or publishing.
+
+## Project instructions and curated memory
+
+From a repository root, register reviewed text with `swarm profile "$PWD" "$PWD/AGENTS.md" "$HOME/.agents/skills/tdd/SKILL.md"`. This copies up to five files (8 KB each) as guidance. No scripts or plugin tools are loaded. Register again to refresh or use `swarm profile "$PWD" --clear`.
+
+Use `swarm remember "$PWD" "Preserve existing CSV headings"`, `swarm memory "$PWD"` and `swarm forget "$PWD" 1`. Only the latest ten decisions and registered instructions are captured in **new** jobs and sent to configured models. Deleting a note does not erase older job snapshots. Use nonsecret guidance. Paths to the repo and instruction files must be absolute. Worktrees have separate profiles.
