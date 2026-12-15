@@ -57,3 +57,11 @@ with tempfile.TemporaryDirectory() as home:
     s.record('probe','response',s.describe(route),s.time.monotonic())
     assert not s.cooling(route)
 
+
+    root=s.D/'fakeproc'
+    (root/'pressure').mkdir(parents=True)
+    (root/'meminfo').write_text('MemAvailable: 1000 kB')
+    (root/'pressure/cpu').write_text('some avg10=1 avg60=36.0')
+    (root/'pressure/memory').write_text('full avg10=1 avg60=8.0')
+    assert set(s.pressure_reasons(root))>={'cpu','memory','ram'}
+
