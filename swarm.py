@@ -777,6 +777,56 @@ def manage_routes(args):
     print('Saved routes. Check swarm workers and swarm probe.')
 
 
+def allowed_path(name):
+    return (re.fullmatch(r'[\w./-]+',name)
+            and all(part not in ('','.','..','.git') for part in name.split('/'))
+            and not re.search(r'(?i)\.env|\.pem|\.key|credential|secret|auth\.json|id_rsa',name))
+
+
+def discover(repo, base, task):
+    """Bounded lexical selection from committed text only."""
+    words = set(re.findall('[a-z0-9]{3,}',task.lower())) - {
+        'the','and','with','that','this','for','from','add','new','should','into'}
+    candidates = []
+    for item in git(repo,'ls-tree','-rlz',base).split('\0'):
+        if not item:
+            continue
+        meta, name = item.split('\t',1)
+        mode, kind, oid, size = meta.split()
+        if not mode.startswith('100') or not allowed_path(name) or not 0<int(size)<=24000:
+            continue
+        if any(t.startswith('.') or t in ('vendor','node_modules','dist','build','public')
+               for t in name.split('/')):
+            continue
+        if Path(name).suffix.lower() not in {
+                '.py','.js','.ts','.go','.rs','.md','.html','.css','.sh','.tsx','.jsx','.vue'}:
+            continue
+        score = sum(5 for w in words if w in name.lower())
+        candidates.append((-score,name))
+    ranked_files = []
+    for neg,name in sorted(candidates)[:80]:
+        try:
+            content = git(repo,'show',base+':'+name)
+            if '\0' in content:
+                continue
+            safe(content)
+        except (ValueError,UnicodeError):
+            continue
+        lower = content.lower()
+        score = -neg + sum(min(3,lower.count(w)) for w in words)
+        if score or name.lower()=='readme.md':
+            ranked_files.append((-score,name,content))
+    chosen = {}
+    for _,name,text in sorted(ranked_files):
+        trial = {**chosen,name:text}
+        if len(json.dumps(trial).encode())<=28000:
+            chosen = trial
+        if len(chosen)==6:
+            break
+    check(chosen,'No eligible matches. Specify files explicitly.')
+    return chosen
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -798,14 +848,19 @@ def main(args):
         check(ask('Reply with just the word READY','probe').strip()=='READY','Unexpected probe answer')
         Path('probe-qwen4-ok').touch()
         return print('Direct Pi probe passed')
-    if cmd in ('add','explore'):
-        check(len(a)>=3,'add REPO "task" FILE ... (paths relative to repo root)')
+    if cmd in ('add','explore','discover'):
+        check(len(a)==2 if cmd=='discover' else len(a)>=3,'add REPO "task" FILE ... (paths relative to repo root)')
         repo=Path(a[0]).resolve()
         check(Path(git(repo,'rev-parse','--show-toplevel').strip()).resolve()==repo,'Use repository root')
         base=git(repo,'rev-parse','HEAD').strip()
-        files={}
-        for p in a[2:]:
-            check(re.fullmatch(r'[\w./-]+',p) and all(t not in ('','.','..','.git') for t in p.split('/')) and not re.search(r'(?i)\.env|\.pem|\.key|credential|secret|auth\.json|id_rsa',p),'Unsafe file name')
+        auto = cmd=='discover' or a[2:]==['--auto']
+        files = discover(repo,base,a[1]) if auto else {}
+        if auto:
+            print('Selected at',base[:10],*files)
+            if cmd=='discover':
+                return
+        for p in ([] if auto else a[2:]):
+            check(allowed_path(p),'Unsafe file name')
             check(git(repo,'ls-tree',base,'--',p).startswith('100'),'Only tracked regular files')
             check(int(git(repo,'cat-file','-s',base+':'+p))<46000,'File too large')
             files[p]=git(repo,'show',base+':'+p)
@@ -891,6 +946,7 @@ def main(args):
         return save(i,'approved')
     print('profile REPO /absolute/file ... | remember REPO "decision" | memory REPO | forget REPO NOTE_ID')
     print('update [check|apply|enable|disable|status|rollback] [--pr NUMBER]')
+    print('discover REPO "task" | add/explore REPO "task" --auto')
     print('health | benchmark [ROLE] [--cloud] | adaptive [on|off]')
     print('cloud [LIMIT|unlimited] | fallback [add|order|remove] | dashboard | history ID | metrics | workers [role] | probe | add/explore REPO "task" FILE ... | list | run (one step) | show ID | replan ID | approve ID | retry ID | cancel ID')
     print('verify ID [--repairs 0..2] | feedback ID "instructions" | diff ID | qa ID | review ID')

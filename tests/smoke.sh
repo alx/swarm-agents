@@ -113,3 +113,15 @@ if "$s" replan 5; then exit 1; fi
 grep 'RECENT ACTIVITY' "$HOME/dashboard"
 grep 'report' "$HOME/dashboard"
 if grep -E 'benchmark|What could improve|private-fragment' "$HOME/dashboard"; then exit 1; fi
+echo 'def widget(): pass' > "$r/widget.py"
+echo 'widget' > "$r/secrets.py"
+echo 'api_key = "private"' > "$r/widget_config.py"
+git -C "$r" add .
+git -C "$r" -c user.email=test@example.com -c user.name=test commit -qm discovery
+echo changed > "$r/widget.py"
+"$s" discover "$r" widget > "$HOME/selection"
+grep 'widget.py' "$HOME/selection"
+if grep -E 'secrets|config' "$HOME/selection"; then exit 1; fi
+"$s" explore "$r" widget --auto
+ANSWER='{"summary":"Idea","evidence":[{"path":"widget.py","quote":"def widget"}],"uncertainties":[],"experiments":["measure"]}' "$s" run
+"$s" show 6 | grep measure
