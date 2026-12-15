@@ -288,3 +288,27 @@ When enabled, review and verify require an eligible reviewer whose model ID diff
 `calibrate ROLE [--apply]`
 
 Run a local synthetic JSON reproduction test per configured role alias. The fastest correct local response wins the earliest local slot. Failed models remain fallbacks. Cloud aliases stay fixed and are never benchmarked here. Use --apply to save the resulting role order. This measures formatting and latency only. Disable adaptive routing if you want fixed rankings.
+
+### nodes
+
+`nodes [register NAME BASE_URL MODEL | ping | watch | status]`
+
+Register a trusted local OpenAI-compatible base URL after verifying the model ID. Registration leaves routing unchanged. Run swarm nodes watch in a persistent Herdr session to poll local model listings every 60 seconds. A heartbeat becomes stale after 150 seconds. No inference or cloud calls. The Backends tab displays these samples separately from its own on-demand listing checks. Use fallback remove NAME to unregister.
+
+### Bring up fami-1
+
+Only use this unauthenticated listener on a trusted tailnet with TCP 8082 restricted to authorized clients. The launcher checks the expected Tailscale address and local model path. It runs in the foreground. Stop with Ctrl+C. GPU fit and the local llama-server build need verification.
+
+On fami-1 from this checkout run `bash fami-start.sh --start`. Then on lamai270 run:
+
+```bash
+swarm nodes register fami http://100.116.97.99:8082/v1 ornith-9b
+swarm fallback order probe fami
+swarm probe
+swarm fallback order probe primary fami
+# Only after a successful probe
+swarm fallback order explorer fami primary
+swarm nodes watch
+```
+
+Use small selected files within the 8192-token context. The default role order remains unchanged. Keep one concurrent job until both machines have been tested.

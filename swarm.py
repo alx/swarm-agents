@@ -966,7 +966,7 @@ def manage_routes(args,already_locked=False):
         check((provider,model) in pi_catalog(),'Unknown Pi model')
         pi_auth(provider)
         backends[alias]=dict(provider=provider,model=model,host='native',port=443,cloud=True,native=True)
-    elif action=='add':
+    elif action in ('add','register'):
         check(len(rest) in (3,5), 'fallback add NAME BASE_URL MODEL [--key-env VARIABLE]')
         name, url, model = rest[:3]
         check(re.fullmatch(r'[a-zA-Z][a-zA-Z0-9_-]*',name) and name not in backends,
@@ -982,8 +982,12 @@ def manage_routes(args,already_locked=False):
             check(rest[3]=='--key-env' and re.fullmatch('[A-Z_][A-Z0-9_]*',rest[4])
                   and u.scheme=='https','Cloud routes require HTTPS and --key-env VARIABLE')
             spec.update(cloud=True,key_env=rest[4])
+        if action=='register':
+            check(not spec.get('cloud'),'Register only local nodes')
+            backend(spec)
+        else:
+            config['default'].append(name)
         backends[name] = spec
-        config['default'].append(name)
     elif action=='order':
         check(len(rest)>=2 and rest[0] in ('default','probe','planner','developer','reviewer','repair','explorer'),
               'fallback order ROLE BACKEND [BACKEND ...]')
@@ -1256,7 +1260,7 @@ def web_snapshot():
         deployments=json.loads((D/'deployments.json').read_text())[:50]
     except (OSError,ValueError,TypeError):
         deployments=[]
-    return dict(deployments=deployments,info=info,jobs=jobs,events=events,delays=delays,current=current)
+    return dict(nodes=node_status(),deployments=deployments,info=info,jobs=jobs,events=events,delays=delays,current=current)
 
 
 def web_app(token):
@@ -1576,7 +1580,7 @@ WEB_HTML=WEB_STYLE+"""<header><h1>Swarm <b>/</b> Operations</h1><small id="clock
 <button name="action" value="update">Run updater</button>
 <button name="action" value="rollback">Restore previous worker</button></form>
 <div id="installs"></div></section>
-<section hidden id="live"><h2>Backends</h2><p>Local model listings · 30s cache · no inference calls</p><div id="models"></div></section>
+<section hidden id="live"><h2>Backends</h2><p>Local model listings · 30s cache · no inference calls</p><h3>Registered node heartbeats</h3><div id="beats"></div><h3>Routed models</h3><div id="models"></div></section>
 <section hidden id="routing"><h2>Routing</h2><pre id="orders"></pre>
 <p>Enter registered aliases in priority order, separated by spaces. Cloud aliases may send task content outside your network.</p>
 <form action="/routing" method="post"><input type="hidden" name="csrf" value="{{csrf}}">
@@ -1634,7 +1638,7 @@ function table(id,rows,keys){
 }
 async function refresh(){
  try{
-  const {deployments,info:i,current:c,jobs,delays,events}=await get('/status');
+  const {nodes,deployments,info:i,current:c,jobs,delays,events}=await get('/status');
   el('clock').textContent=i.utc+' UTC · refresh 5s';
   el('warning').textContent=i.task_timer==='active'?'':'Task timer inactive or unknown. Use swarm run via SSH to advance the queue.';
   cards('cards',{'Worker':i.worker,'Load · 1m':i.load[0].toFixed(2),'RAM free · MiB':i.available_mib,'Disk free · GiB':i.free_gib});
@@ -1645,6 +1649,7 @@ async function refresh(){
   table('list',jobs,['id','state','project','task','base']);
   el('version').textContent='Installed candidate '+i.installed+' · Timer '+i.update_timer+' · Service '+i.updater;
   table('installs',deployments,['utc','action','pr','commit']);
+  table('beats',nodes,['alias','model','state','age_s','ms']);
   if(!el('live').hidden) get('/backends').then(rows=>table('models',rows,['provider','model','roles','state','ms'])).catch(()=>el('models').textContent='Monitor unavailable');
   if(!el('routing').hidden) el('orders').textContent=JSON.stringify({...await get('/routing'),adaptive:i.adaptive},null,2);
   el('timer').textContent='Task timer · '+i.task_timer;
@@ -2021,6 +2026,53 @@ def calibrate(args):
         manage_routes(['order',role,*order],already_locked=True)
 
 
+db.execute('create table if not exists heartbeats(alias text primary key,model text,checked integer,healthy integer,ms integer)')
+
+
+def node_status():
+    with contextlib.closing(sqlite3.connect(D/'queue.sqlite')) as con:
+        con.row_factory=sqlite3.Row
+        return [dict(row) for row in con.execute("""
+            select alias,model,unixepoch()-checked as age_s,
+            case when unixepoch()-checked>150 then 'stale'
+                 when healthy then 'listed' else 'offline' end as state,ms
+            from heartbeats order by alias""")]
+
+
+def ping_nodes():
+    path=D/'routes.json'
+    specs=json.loads(path.read_text())['backends'] if path.exists() else {'primary':routes('developer')[0]}
+    active=[]
+    for alias,spec in specs.items():
+        if spec.get('cloud'): continue
+        start=time.monotonic()
+        try:
+            backend(spec)
+            ok=True
+        except FAILURES:
+            ok=False
+        active.append(alias)
+        with db:
+            db.execute('insert or replace into heartbeats values(?,?,?,?,?)',
+                       (alias,spec['model'],int(time.time()),int(ok),round(1000*(time.monotonic()-start))))
+    with db:
+        for row in db.execute('select alias from heartbeats').fetchall():
+            if row[0] not in active:
+                db.execute('delete from heartbeats where alias=?',(row[0],))
+
+
+def nodes(args):
+    if len(args)==4 and args[0]=='register':
+        manage_routes(['register',*args[1:]])
+        args=['ping']
+    check(args in ([],['status'],['ping'],['watch']),'nodes register NAME BASE_URL MODEL | status | ping | watch')
+    while True:
+        if args in (['ping'],['watch']): ping_nodes()
+        for row in node_status(): print(json.dumps(row),flush=True)
+        if args!=['watch']: break
+        time.sleep(60)
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -2046,6 +2098,7 @@ def main(args):
     if cmd=='campaign': return campaign(a)
     if cmd=='independent': return independent(a)
     if cmd=='calibrate': return calibrate(a)
+    if cmd=='nodes': return nodes(a)
     if cmd=='health': return health()
     if cmd=='adaptive': return adaptive(a)
     if cmd=='cloud': return cloud_command(a)
@@ -2176,6 +2229,7 @@ def main(args):
     print('campaign [create NAME "task" REPO FILE [REPO FILE ...] | pause|resume|remove NAME]')
     print('independent [on|off]')
     print('calibrate ROLE [--apply]')
+    print('nodes [register NAME BASE_URL MODEL | ping | watch | status]')
     print('automation status|pause|resume')
     print('web enable|allow REPO|status|token|disable')
     print('learn ID accept|reject "practice"')

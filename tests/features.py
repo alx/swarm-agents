@@ -120,3 +120,13 @@ with tempfile.TemporaryDirectory() as home:
     assert s.calibration_order(['a','c','b'],cfg,{'b':.5})==['b','c','a']
     reject(lambda:s.calibrate(['planner','--cloud']))
 
+
+    with patch.object(s,'routes',return_value=[route]),patch.object(s,'backend',return_value='available'):
+        s.ping_nodes()
+        assert s.node_status()[0]['state']=='listed'
+    with patch.object(s,'routes',return_value=[route]),patch.object(s,'backend',side_effect=ValueError()):
+        s.ping_nodes()
+        assert s.node_status()[0]['state']=='offline'
+    with s.db: s.db.execute('update heartbeats set checked=0')
+    assert s.node_status()[0]['state']=='stale'
+
