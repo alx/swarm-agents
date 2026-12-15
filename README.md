@@ -334,3 +334,9 @@ Run swarm deepinfra to list supported IDs. Set swarm cloud and swarm budget firs
 `quality ROLE`
 
 One synthetic arithmetic bug is evaluated against role-specific expected fields. Scores measure this small fixture only. Inspect swarm metrics for latency and swarm quality for correctness. This command never changes routing.
+
+### depends
+
+`depends [JOB [PREREQUISITE ... | clear | complete]]`
+
+Use swarm depends 7 3 4 to wait for both prerequisites. Research reports automatically satisfy the gate. Use swarm depends 3 complete after human acceptance of reviewed work. This marks it completed without committing or merging. Cancelled or paused prerequisites stay blocking until cleared. Dependencies control timing only. Jobs retain their original snapshots.
