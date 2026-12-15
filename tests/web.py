@@ -33,6 +33,42 @@ with tempfile.TemporaryDirectory() as h:
     assert client.post('/tasks',data=dict(data,mode='approve')).status_code==400
     assert client.post('/tasks',data=data).status_code==303
     assert client.get('/job/1').json['state']=='queued'
+    (work/'installed.sha').write_text('a'*40)
+    assert client.get('/status').json['info']['installed']=='a'*40
+    (work/'provider').write_text('test')
+    original=s.backend
+    calls=[]
+    s.backend=lambda spec:calls.append(spec)
+    assert client.get('/backends').json[0]['state']=='model listed'
+    assert len(client.get('/backends').json)==len(calls)==1
+    s.backend=original
+    assert client.post('/decision').status_code==403
+    plan=json.dumps(dict(path='file.py',evidence='private_source',diagnosis='Missing docs',changes=['Add comments'],tests=['Check output']))
+    with s.db:
+        s.db.execute("update jobs set state='awaiting-approval',plan=? where id=1",(plan,))
+    key=client.get('/job/1').json['key']
+    decision=dict(csrf=csrf,job=1,key=key,action='feedback',note='Add tests')
+    assert client.post('/decision',data=decision).status_code==303
+    assert client.post('/decision',data=decision).status_code==409
+    order=dict(csrf=csrf,role='planner',order='primary')
+    assert client.post('/routing',data=dict(order,order='unknown')).status_code==409
+    assert client.post('/routing',data=order).status_code==303
+    assert client.get('/routing').json['roles']=={'planner':['primary']}
+    assert client.post('/automation',data=dict(csrf=csrf,action='pause')).status_code==409
+    assert client.post('/automation',data=dict(csrf=csrf,action='restart')).status_code==400
+    from unittest.mock import patch
+    units=Path(h)/'.config/systemd/user'
+    units.mkdir(parents=True,exist_ok=True)
+    for ext in ('timer','service'):
+        (units/('lamai-swarm.'+ext)).write_text('# lamai-swarm managed v1\n')
+    with patch.object(s.sp,'run') as run:
+        for action,verb in [('pause','disable'),('resume','enable')]:
+            s.automation(action)
+            run.assert_any_call(['systemctl','--user',verb,'--now','lamai-swarm.timer'],check=True,timeout=10)
+    with s.db:
+        s.db.executemany("insert into events(role,backend,outcome,duration_ms) values('planner','demo',?,?)",[('response',10),('TimeoutError',100)])
+    stat=client.get('/performance').json[0]
+    assert stat['p95_ms']==100 and stat['success_pct']==50 and stat['avg_ms']==55
     s.lock()
     s.mark_active('qa')
     status=client.get('/status').json
@@ -40,6 +76,19 @@ with tempfile.TemporaryDirectory() as h:
     assert status['jobs'][0]['task']=='Private task'
     assert 'private' not in json.dumps(status['info']).lower()
     s.fd.close()
+    other=Path(h)/'second'
+    subprocess.run(['git','clone','-q',repo,other],check=True)
+    form=dict(csrf=csrf,question='Compare file.py private_source',projects=[str(repo),str(other)])
+    assert client.post('/compare',data=form).status_code==400
+    s.web_command(['allow',str(other)])
+    (other/'file.py').write_text('uncommitted')
+    assert client.post('/compare',data=form).status_code==303
+    ctx=s.db.execute("select context from jobs where repo='comparison'").fetchone()[0]
+    assert 'uncommitted' not in ctx
+    evidence=[dict(path=k,quote='private_source') for k in json.loads(ctx)['files']]
+    report=dict(summary='Similar',evidence=evidence[:1],experiments=['Run tests'],uncertainties=[])
+    with patch.object(s,'ask',side_effect=[json.dumps(report),json.dumps(dict(report,evidence=evidence))]) as ask:
+        assert len(json.loads(s.explore(ctx))['revisions'])==2 and ask.call_count==2
     with socket.socket() as sock:
         sock.bind(('127.0.0.1',0))
         port=sock.getsockname()[1]

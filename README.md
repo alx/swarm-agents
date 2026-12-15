@@ -206,3 +206,23 @@ With this option, open candidates must target main directly and contain current 
 After required Actions and local tests pass, the updater locks the worker, rechecks identity, base, clean merge state and validation attempt, and uses the authenticated gh API to request a merge commit pinned to the tested head. It never requests admin override. After confirmation it installs the worker. Remote branch deletion requires the merged head to be present in main, an unchanged unprotected branch, and no open PR depending on or reusing it. Git uses gh as the credential helper and an exact SHA lease. No local branch is removed. Failures after merge cannot undo the remote merge. Check the journal for a retained branch or installation failure. Local rollback does not revert GitHub history.
 
 Use `swarm update enable` without the flag to restore installation-only polling, or `swarm update disable` to stop the timer. Interactive apply needs its own --merge flag. An updated worker does not replace the trusted helper. The service must have access to the user's gh credentials and appropriate repository permissions. Never put tokens in a unit file.
+
+### Validation logs
+
+The trusted helper prints one result per test suite. Full stdout and stderr, including deliberate negative tests, stay under ~/.local/share/lamai-swarm/validation-logs/ for the last ten attempts. Treat those logs as private. Worker auto-updates do not replace update.py. Refresh the helper manually after reviewing a change to it.
+
+Deployments shows the installed candidate and up to 50 installs or rollbacks recorded since updating the trusted helper.
+
+Backends checks local model listings while the tab is visible. Cloud credentials and inference are never exercised by this view.
+
+Select a pending job in Jobs to approve its plan, cancel it or request revisions. Only registered projects qualify. The CLI rechecks the displayed job under the worker lock.
+
+Routing can reorder existing backend aliases and toggle adaptive routing. Register new URLs and credential references over SSH with swarm fallback add.
+
+After swarm probe and ./install.sh --enable-timer, use swarm automation status|pause|resume or Automation in the console. Pause persists by disabling the managed task timer. Active runs and update checks continue.
+
+swarm stats and Performance summarize the latest 2,000 timed attempts by role and backend. The nearest-rank p95 includes failures. Response rates measure transport reliability separately from verdicts.
+
+Use swarm compare "How do the charts load data?" ~/project-a ~/project-b or the Compare tab. The explorer receives matching committed text from two to four trusted projects together. Check the explorer route before combining private code. Reports require exact citations from each project and include pinned revisions. No edits are scheduled.
+
+After deployment refresh the separately trusted update.py manually and restart lamai-swarm-web.service. On an already installed worker, merge mode rechecks an apparently open PR via gh to handle stale public status after a merge.

@@ -10,6 +10,7 @@ import re
 import subprocess as sp
 import sys
 import tempfile
+import time
 from urllib.request import Request, urlopen
 
 REPO = 'alx/swarm-agents'
@@ -144,6 +145,20 @@ def select(catalog, installed, number):
     return max(tips) if tips else (None,base)
 
 
+def record_install(action, pr=None, sha=''):
+    path=D/'deployments.json'
+    try:
+        try:
+            rows=json.loads(path.read_text())
+        except (ValueError, FileNotFoundError):
+            rows=[]
+        entry=dict(utc=time.strftime('%Y-%m-%d %H:%M:%S',time.gmtime()),
+                   action=action,pr=pr,commit=sha[:12])
+        atomic(path,json.dumps([entry]+rows[:49]).encode())
+    except Exception:
+        print('Warning: could not record deployment')
+
+
 def atomic(path, content, mode=0o600):
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
         tmp.write(content)
@@ -177,9 +192,24 @@ def test(sha):
             dest.write_bytes(git('cat-file','blob',oid.decode()))
             dest.chmod(0o700 if mode==b'100755' else 0o600)
         env = dict(CLEAN, HOME=work, TMPDIR=work)
+        logs = D/'validation-logs'
+        logs.mkdir(exist_ok=True,mode=0o700)
+        for old in sorted(logs.glob('*.log'),key=lambda f:f.stat().st_mtime,reverse=True)[9:]:
+            old.unlink()
+        log = logs/f'{time.time_ns()}-{sha[:12]}.log'
         for command in (['python3','-m','py_compile','swarm.py'],
                         ['bash','tests/smoke.sh'], ['python3','tests/routes.py']):
-            sp.run(command, cwd=root, env=env, check=True, timeout=240)
+            started=time.monotonic()
+            with log.open('ab') as output:
+                output.write(('\n$ '+' '.join(command)+'\n').encode())
+                output.flush()
+                try:
+                    sp.run(command, cwd=root, env=env, check=True, timeout=240,
+                           stdout=output, stderr=sp.STDOUT)
+                except (sp.SubprocessError,OSError) as exc:
+                    raise RuntimeError(f'{command[-1]} failed. Details: {log}') from exc
+            print(f'PASS {command[-1]} ({time.monotonic()-started:.1f}s)',flush=True)
+        print('Validation log:',log)
 
 
 def gh(path, *fields):
@@ -258,6 +288,10 @@ def update(args):
     merging = getattr(args,'merge',False) and args.action=='apply'
     if merging and n is not None:
         candidate = api('/'+str(n))
+        if not candidate.get('merged_at') and blob(sha)==installed:
+            # The public API can briefly retain the open PR after branch deletion.
+            candidate=gh(f'pulls/{n}')
+            require(candidate['head']['sha']==sha,'PR changed during status check')
         if candidate.get('merged_at'):
             merging = False
         else:
@@ -289,6 +323,7 @@ def update(args):
             atomic(WORKER,installed,0o700)
             raise
         (D/'probe-qwen4-ok').unlink(missing_ok=True)
+        record_install('merged and installed' if merging else 'installed',n,sha)
     print(f'Installed #{n} {sha[:12]}.')
     if merging:
         cleanup(n,sha,branch)
@@ -365,6 +400,7 @@ def main():
                 atomic(WORKER,(D/'swarm.previous').read_bytes(),0o700)
                 (D/'installed.sha').unlink(missing_ok=True)
                 (D/'probe-qwen4-ok').unlink(missing_ok=True)
+                record_install('rollback')
             print('Restored previous worker. Automatic updates disabled.')
         else:
             update(args)

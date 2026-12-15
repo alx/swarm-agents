@@ -84,6 +84,8 @@ with tempfile.TemporaryDirectory() as td:
         reject(lambda:u.update(args))
     u.update(args)
     assert u.WORKER.read_bytes()==(ROOT/'swarm.py').read_bytes()
+    logs=list((u.D/'validation-logs').glob('*.log'))
+    assert len(logs)==1 and 'Route checks passed' in logs[0].read_text()
     assert (u.D/'swarm.previous').read_text()=='# old worker'
     u.update(args)
     reject(lambda:u.select({14:old},u.WORKER.read_bytes(),14))
@@ -147,6 +149,11 @@ with tempfile.TemporaryDirectory() as td:
         assert git('rev-parse','main')==new
         assert u.WORKER.read_bytes()==(ROOT/'swarm.py').read_bytes()
         u.update(args)
+        stale=dict(target,state='open',merged_at=None,merged=False)
+        with patch.object(u,'api',side_effect=lambda path:rows if path.startswith('?') else stale),patch.object(u,'validation') as validation:
+            u.update(args)
+            validation.assert_not_called()
+        assert json.loads((u.D/'deployments.json').read_text())[0]['pr']==15
         assert sum(path.endswith('/merge') for path,_ in calls)==1
         git('branch','swarm/test',alt)
         reject(lambda:u.cleanup(15,new,'swarm/test'))
