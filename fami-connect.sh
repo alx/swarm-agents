@@ -4,12 +4,10 @@ set -euo pipefail
 unit=lamai-inkling-tunnel.service
 if [[ ${1:-} == --ornith ]]; then
     swarm nodes replace fami http://100.116.97.99:8082/v1 ornith-9b
-    systemctl --user stop "$unit" || true
+    swarm service inkling disable
     exit
 fi
-if ! systemctl --user is-active --quiet "$unit"; then
-    systemd-run --user --collect --unit="$unit" --property=Restart=on-failure --property=RestartSec=10         /usr/bin/ssh -NT -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=20         -o ServerAliveCountMax=3 -L 127.0.0.1:18082:127.0.0.1:8080 alx@100.116.97.99
-fi
+swarm service inkling enable
 url=http://127.0.0.1:18082/v1
 for i in {1..15}; do
     if systemctl --user is-active --quiet "$unit" && data=$(curl --max-time 4 -fsS "$url/models" 2>/dev/null); then

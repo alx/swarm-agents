@@ -130,3 +130,12 @@ with tempfile.TemporaryDirectory() as home:
     with s.db: s.db.execute('update heartbeats set checked=0')
     assert s.node_status()[0]['state']=='stale'
 
+
+    with patch.object(s.sp,'run') as ctl:
+        s.service(['heartbeat','enable'])
+        unit=Path(home)/'.config/systemd/user/lamai-swarm-heartbeat.service'
+        assert 'nodes watch' in unit.read_text()
+        unit.write_text('other')
+        reject(lambda:s.service(['heartbeat','enable']))
+        reject(lambda:s.service(['other','enable']))
+

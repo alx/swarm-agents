@@ -2077,6 +2077,26 @@ def nodes(args):
         time.sleep(60)
 
 
+def service(args):
+    commands={'heartbeat':'%h/.local/share/lamai-swarm/swarm nodes watch',
+              'inkling':'/usr/bin/ssh -NT -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=20 -o ServerAliveCountMax=3 -L 127.0.0.1:18082:127.0.0.1:8080 alx@100.116.97.99'}
+    check(len(args)==2 and args[0] in commands and args[1] in ('enable','disable','status'),'Expected heartbeat or inkling and enable, disable or status')
+    name,action=args
+    unit='lamai-'+('inkling-tunnel' if name=='inkling' else 'swarm-heartbeat')+'.service'
+    if action=='status': return print(unit,service_state(unit))
+    path=Path.home()/'.config/systemd/user'/unit
+    marker='# managed by swarm service v1\n'
+    check(not path.is_symlink() and (not path.exists() or path.read_text().startswith(marker)),'Unmanaged unit')
+    def ctl(*a): sp.run(['systemctl','--user',*a],check=True,timeout=30)
+    if action=='enable':
+        path.parent.mkdir(parents=True,exist_ok=True)
+        path.write_text(marker+'[Unit]\nAfter=network-online.target\n[Service]\nExecStart='+commands[name]+
+                        '\nRestart=always\nRestartSec=15\nNoNewPrivileges=yes\nUMask=0077\n[Install]\nWantedBy=default.target\n')
+        ctl('daemon-reload')
+    else: check(path.exists(),'No managed unit')
+    ctl(action,'--now',unit)
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -2103,6 +2123,7 @@ def main(args):
     if cmd=='independent': return independent(a)
     if cmd=='calibrate': return calibrate(a)
     if cmd=='nodes': return nodes(a)
+    if cmd=='service': return service(a)
     if cmd=='health': return health()
     if cmd=='adaptive': return adaptive(a)
     if cmd=='cloud': return cloud_command(a)
@@ -2234,6 +2255,7 @@ def main(args):
     print('independent [on|off]')
     print('calibrate ROLE [--apply]')
     print('nodes [register|replace NAME BASE_URL MODEL | ping | watch | status]')
+    print('service heartbeat|inkling enable|disable|status')
     print('automation status|pause|resume')
     print('web enable|allow REPO|status|token|disable')
     print('learn ID accept|reject "practice"')

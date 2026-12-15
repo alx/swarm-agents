@@ -301,6 +301,12 @@ Run bash fami-start.sh --check on fami-1. The existing polystrata.service must r
 
 Run bash fami-start.sh --start to release the specific Ornith process, start PolyStrata and check its loopback catalog. Startup failure after stopping Ornith attempts to restore Ornith in the foreground. Use --enable instead of --start to also enable the existing user unit after successful startup. Disable it before rolling back with systemctl --user disable polystrata.service.
 
-On lamai270 verify key-based SSH login to alx@100.116.97.99 first. Run bash fami-connect.sh to forward loopback port 18082 to fami port 8080 via a transient user service. Re-run after reboot. The script discovers a single Inkling ID and uses swarm nodes replace to validate the catalog and require a direct READY response before atomically updating the existing fami alias. Other roles and orders are preserved. If the switch fails, the old route remains configured but Ornith may be offline.
+On lamai270 verify key-based SSH login to alx@100.116.97.99 first. Run bash fami-connect.sh to forward loopback port 18082 to fami port 8080 via a persistent user service. The script discovers a single Inkling ID and uses swarm nodes replace to validate the catalog and require a direct READY response before atomically updating the existing fami alias. Other roles and orders are preserved. If the switch fails, the old route remains configured but Ornith may be offline.
 
 Rollback in order: bash fami-start.sh --ornith on fami-1, then bash fami-connect.sh --ornith on lamai270. This reopens the original Tailscale listener on 8082. Limit access to trusted clients. The compatibility link, if created, is left in place.
+
+### service
+
+`service heartbeat|inkling enable|disable|status`
+
+Heartbeat checks local models every minute. The Inkling service maintains a loopback-only SSH tunnel from lamai270 to fami. Enable it after verifying SSH key login. Units run under the user manager and start on login. Restart heartbeat after worker updates.
