@@ -170,3 +170,18 @@ swarm web token
 Run the SSH forwarding command printed by status on your workstation. Visit http://127.0.0.1:8765 and enter the token locally. The service binds to loopback, asks the OS for a free port, and tries to reuse it next time. Use status after restarting. Do not share the token, expose the service publicly or register untrusted repositories.
 
 Overview, Processes, Jobs, New task and Diagnostics refresh every five seconds. Only the active swarm worker and direct children are shown. Task submission uses the installed CLI, registered roots and committed files. Web users cannot approve, run, deploy or publish jobs. New jobs need the task timer or a manual swarm run. Only share the reviewed diagnostics panel, not job details. Use `swarm web disable` to stop the service. Restart with `systemctl --user restart lamai-swarm-web.service` after worker updates. Test with `python3 tests/web.py` in a Flask 3.1 and Waitress 3 environment.
+
+## Required GitHub Actions validation
+
+New worker revisions via the updater (manual apply and automatic polling) must have a successful completed **Swarm validation** pull_request workflow for this repository, PR number and exact head SHA. The latest matching run wins. Missing, stale, pending, skipped, cancelled, failed or inaccessible validation blocks activation. The updater pins the workflow file digest, runs local regression tests, then checks the PR identity and run ID/attempt again. Updating the workflow definition requires reviewing and manually refreshing the trusted updater digest. No bypass flag. This is an installation gate, independent of GitHub branch protection. Direct manual file installs and restoring a local backup do not use this gate.
+
+Older updater helpers must be replaced explicitly before resuming the timer. Stop the previous timer and any running update service. From a trusted copy of this revision, use the following for an already managed worker. This replaces only the helper before it validates and installs the new worker.
+
+```bash
+D="$HOME/.local/share/lamai-swarm"
+install -m 700 update.py "$D/update.py.new"
+mv -f "$D/update.py.new" "$D/update.py"
+python3 -I "$D/update.py" apply
+```
+
+If validation is pending, wait for the workflow to finish and retry. After success, use `swarm update enable`. This gate does not require the prior stacked PRs to have their own runs. CI tests the cumulative candidate.

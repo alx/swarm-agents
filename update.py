@@ -33,10 +33,39 @@ def require(ok, message):
 
 
 def api(suffix):
-    req = Request(API + suffix, headers={'User-Agent':'swarm-agents-updater',
+    return github_json(API + suffix)
+
+
+def github_json(url):
+    req = Request(url, headers={'User-Agent':'swarm-agents-updater',
                                          'Accept':'application/vnd.github+json'})
     with urlopen(req, timeout=20) as response:
         return json.load(response)
+
+
+WORKFLOW = '.github/workflows/validate.yml'
+WORKFLOW_SHA256 = '6a8dd0ab80a59735780ecec030f76740f0c32ac0c9d6851411a4d927ad975b04'
+
+
+def validation(n, sha):
+    """Treat absent, ambiguous, stale or non-success runs as a hard stop."""
+    import hashlib
+    require(hashlib.sha256(git('show',sha+':'+WORKFLOW)).hexdigest()==WORKFLOW_SHA256,
+            'Workflow differs from the trusted validation definition')
+    url = (f'https://api.github.com/repos/{REPO}/actions/runs'
+           f'?event=pull_request&head_sha={sha}&per_page=100')
+    data = github_json(url)
+    rows = data['workflow_runs']
+    require(data['total_count']==len(rows),'Incomplete workflow history')
+    matches = [r for r in rows if r.get('path')==WORKFLOW
+               and r.get('event')=='pull_request' and r.get('head_sha')==sha
+               and (r.get('head_repository') or {}).get('full_name')==REPO
+               and any(p.get('number')==n for p in r.get('pull_requests',[]))]
+    require(matches, f'Missing GitHub Actions validation for PR #{n} at {sha[:12]}')
+    run = max(matches,key=lambda r:(r['id'],r['run_attempt']))
+    require(run['status']=='completed' and run['conclusion']=='success',
+            f"PR #{n} validation: {run['status']} / {run.get('conclusion')}")
+    return run['id'],run['run_attempt']
 
 
 def eligible(pr):
@@ -163,11 +192,14 @@ def update(args):
         print('Worker already current on eligible lineage', sha[:12])
         return
     print(f'Candidate #{n} {sha}', flush=True)
+    run = validation(n,sha)
+    print('Required Actions validation passed:',run[0], 'attempt',run[1])
     if args.action=='check':
         return
     test(sha)
     current = api('/'+str(n))
     require(eligible(current) and current['head']['sha']==sha, 'PR changed during tests')
+    require(validation(n,sha)==run, 'Validation changed during local tests. Retry later.')
     with locked('worker.lock'):
         require(WORKER.read_bytes()==installed,'Worker changed while testing')
         if not UPDATER.exists():

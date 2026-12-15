@@ -44,6 +44,7 @@ with tempfile.TemporaryDirectory() as td:
     for f in ('swarm.py','install.sh','update.py'):
         shutil.copy(ROOT/f, repo/f)
     shutil.copytree(ROOT/'tests',repo/'tests',ignore=shutil.ignore_patterns('__pycache__'))
+    shutil.copytree(ROOT/'.github',repo/'.github')
     new=commit(15)
     rows=[pr(14,old),pr(15,new)]
     u.api=lambda suffix: rows if suffix.startswith('?') else rows[-1]
@@ -54,9 +55,26 @@ with tempfile.TemporaryDirectory() as td:
     test['head']['repo']['full_name']='other/fork'
     assert not u.eligible(test)
     args=SimpleNamespace(pr=None,action='check')
+    good=dict(id=42,run_attempt=1,event='pull_request',status='completed',conclusion='success',
+              path=u.WORKFLOW,head_sha=new,head_repository={'full_name':u.REPO},pull_requests=[{'number':15}])
+    def response(runs):
+        return dict(total_count=len(runs),workflow_runs=runs)
+    u.github_json=lambda url:response([good])
+    for runs in ([],[dict(good,head_sha=old)],[dict(good,pull_requests=[{'number':99}])],
+                 [dict(good,event='push')],[dict(good,path='other.yml')],
+                 [good,dict(good,id=43,status='queued',conclusion=None)],
+                 [dict(good,conclusion='failure')],[dict(good,conclusion='cancelled')]):
+        with patch.object(u,'github_json',return_value=response(runs)):
+            reject(lambda:u.update(args))
+    with patch.object(u,'WORKFLOW_SHA256','wrong'):
+        reject(lambda:u.update(args))
     u.update(args)
     assert u.WORKER.read_text()=='# old worker'
     args.action='apply'
+    with patch.object(u,'test',lambda sha:None), patch.object(u,'github_json',
+            side_effect=[response([good]),response([dict(good,run_attempt=2)])]):
+        reject(lambda:u.update(args))
+    assert u.WORKER.read_text()=='# old worker'
     with patch.object(u,'test',side_effect=RuntimeError('test failure')):
         reject(lambda:u.update(args))
     assert u.WORKER.read_text()=='# old worker'
