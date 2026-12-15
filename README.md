@@ -214,3 +214,5 @@ The trusted helper prints one result per test suite. Full stdout and stderr, inc
 Deployments shows the installed candidate and up to 50 installs or rollbacks recorded since updating the trusted helper.
 
 Backends checks local model listings while the tab is visible. Cloud credentials and inference are never exercised by this view.
+
+Select a pending job in Jobs to approve its plan, cancel it or request revisions. Only registered projects qualify. The CLI rechecks the displayed job under the worker lock.

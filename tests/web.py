@@ -42,6 +42,14 @@ with tempfile.TemporaryDirectory() as h:
     assert client.get('/backends').json[0]['state']=='model listed'
     assert len(client.get('/backends').json)==len(calls)==1
     s.backend=original
+    assert client.post('/decision').status_code==403
+    plan=json.dumps(dict(path='file.py',evidence='private_source',diagnosis='Missing docs',changes=['Add comments'],tests=['Check output']))
+    with s.db:
+        s.db.execute("update jobs set state='awaiting-approval',plan=? where id=1",(plan,))
+    key=client.get('/job/1').json['key']
+    decision=dict(csrf=csrf,job=1,key=key,action='feedback',note='Add tests')
+    assert client.post('/decision',data=decision).status_code==303
+    assert client.post('/decision',data=decision).status_code==409
     s.lock()
     s.mark_active('qa')
     status=client.get('/status').json
