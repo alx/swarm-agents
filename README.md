@@ -111,3 +111,23 @@ Use `swarm cloud 0` to skip routes marked cloud, `swarm cloud 10` for ten cloud 
 ### Diagnosing a failed probe
 
 Run `swarm workers probe` for the availability check, then `swarm probe` for actual inference. A local catalog entry only confirms that the model is advertised. The probe distinguishes endpoint configuration errors, HTTP status, invalid model lists, missing model IDs, inference process failures and unexpected replies. Diagnostics can include up to ten model identifiers but omit raw response bodies and Pi output. Review names before sharing. Only registered routes participate in failover.
+
+## Automatic updates from alx PRs
+
+For an existing managed installation, use the commands below. If the installed worker predates the update command, run `python3 -I update.py apply` from this source revision first. The updater can bootstrap from a worker whose bytes match an eligible PR head.
+
+```bash
+swarm update check                 # download eligible Git objects and show the candidate
+swarm update apply                 # test and install now
+swarm update enable                # user timer, first run in one minute, then every 30 minutes
+swarm update status
+journalctl --user -u lamai-swarm-update.service -n 40
+swarm update disable
+swarm update rollback              # disable timer and restore previous worker
+```
+
+This timer is separate from task execution. Enabling it authorizes automatic execution of code and tests from **unmerged** same-repository PRs opened by GitHub user alx. This trusts the PR author and the people allowed to push to those branches. Tests use a temporary home and a minimal environment, not a security sandbox. No GitHub token is required for public API and HTTPS Git access. Network errors and rate limits fail the run.
+
+The updater uses a private bare Git cache. It ignores forks, drafts, other authors and closed unmerged PRs. It follows exact PR head commits (open or merged), not merge results. Only a fast-forward from the installed worker is allowed. A separate branch off an older revision cannot replace the stack. If eligible descendants diverge, use `swarm update check --pr NUMBER` then `swarm update apply --pr NUMBER` to choose a lineage. A squash, rebase or manual worker edit may require a deliberate manual upgrade.
+
+The candidate must pass compilation, smoke and routing tests. The updater rechecks author, source and SHA after tests and takes worker.lock before atomic replacement. No job execution, model calls, checkout changes, merges or pushes. Only the single-file worker is auto-updated. The trusted updater and systemd configuration are maintained through manual installer upgrades. Rollback restores the executable only, not queue data or schema. The updater's own offline integration test is `python3 tests/updater.py`.

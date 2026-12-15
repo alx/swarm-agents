@@ -712,6 +712,8 @@ def main(args):
     global active_job
     cmd,*a=args or ['help']
     if cmd in ('profile','remember','memory','forget'): return project_command(cmd,a)
+    if cmd=='update':
+        os.execv(sys.executable,[sys.executable,'-I',str(D/'update.py'),*a])
     if cmd=='cloud': return cloud_command(a)
     if cmd=='fallback': return manage_routes(a)
     if cmd=='dashboard': return dashboard()
@@ -816,6 +818,7 @@ def main(args):
         validate_plan(j['plan'],j['context'])
         return save(i,'approved')
     print('profile REPO /absolute/file ... | remember REPO "decision" | memory REPO | forget REPO NOTE_ID')
+    print('update [check|apply|enable|disable|status|rollback] [--pr NUMBER]')
     print('cloud [LIMIT|unlimited] | fallback [add|order|remove] | dashboard | history ID | metrics | workers [role] | probe | add/explore REPO "task" FILE ... | list | run (one step) | show ID | replan ID | approve ID | retry ID | cancel ID')
     print('verify ID [--repairs 0..2] | feedback ID "instructions" | diff ID | qa ID | review ID')
     print('Optional after manual tests and commit: draft ID BASE_BRANCH --push')
