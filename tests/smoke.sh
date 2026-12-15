@@ -92,3 +92,13 @@ grep -qx 'value = 3' "$HOME"/repo-lamai-job-3-*/module.py
 grep -q '^+value = 2' "$HOME"/.local/share/lamai-swarm/job-3-*.patch
 if ANSWER='[]' "$s" verify 3 --repairs 3; then exit 1; fi
 if ANSWER='[{"path":"test_module.py","old":"2","new":"3"}]' "$s" verify 3 --repairs 1; then exit 1; fi
+echo 'Prefer unittest' > "$HOME/guide.md"
+"$s" profile "$r" "$HOME/guide.md"
+"$s" remember "$r" 'Preserve older interfaces'
+"$s" add "$r" extend module.py
+"$s" forget "$r" 1
+"$s" profile "$r" --clear
+"$s" show 4 | grep 'Preserve older interfaces'
+"$s" show 4 | grep 'Prefer unittest'
+test "$("$s" memory "$r")" = '{}'
+"$s" cancel 4
