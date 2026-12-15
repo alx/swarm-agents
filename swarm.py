@@ -1046,6 +1046,22 @@ def web_projects():
     return json.loads(WEB_PROJECTS.read_text()) if WEB_PROJECTS.exists() else []
 
 
+def automation(action):
+    unit='lamai-swarm.timer'
+    if action=='status':
+        print(unit,service_state(unit))
+        return
+    check(action in ('pause','resume'),'Use automation status|pause|resume')
+    for name in (unit,'lamai-swarm.service'):
+        path=Path.home()/'.config/systemd/user'/name
+        check(path.is_file() and not path.is_symlink() and
+              path.read_text().startswith('# lamai-swarm managed v1\n'),
+              'Expected managed units. Run swarm probe and ./install.sh --enable-timer first.')
+    verb='enable' if action=='resume' else 'disable'
+    sp.run(['systemctl','--user',verb,'--now',unit],check=True,timeout=10)
+    print(unit,service_state(unit))
+
+
 def service_state(unit):
     try:
         result = sp.run(['systemctl','--user','is-active',unit],capture_output=True,
@@ -1259,6 +1275,12 @@ def web_app(token):
             abort(400)
         return control(['fallback','order',f['role'],*names],'routing')
 
+    @app.post('/automation')
+    def task_timer():
+        if request.form['action'] not in ('pause','resume'):
+            abort(400)
+        return control(['automation',request.form['action']],'automation')
+
     @app.post('/decision')
     def decision():
         f=request.form
@@ -1401,7 +1423,7 @@ LOGIN_HTML=WEB_STYLE+"""<h1>Swarm / Sign in</h1><form method="post"><label>Local
 <input name="token" type="password" required autofocus><p><button>Sign in</button></p></form>"""
 WEB_HTML=WEB_STYLE+"""<header><h1>Swarm <b>/</b> Operations</h1><small id="clock">Connecting…</small>
 <form action="/logout" method="post"><input type="hidden" name="csrf" value="{{csrf}}"><button>Sign out</button></form></header>
-<nav>{% for key,name in [('overview','Overview'),('process','Processes'),('jobs','Jobs'),('new','New task'),('deploy', 'Deployments'),('live', 'Backends'),('routing', 'Routing'),('diagnostics','Diagnostics')] %}<a href="#{{key}}">{{name}}</a>{% endfor %}</nav>
+<nav>{% for key,name in [('overview','Overview'),('process','Processes'),('jobs','Jobs'),('new','New task'),('deploy', 'Deployments'),('live', 'Backends'),('routing', 'Routing'),('automation', 'Automation'),('diagnostics','Diagnostics')] %}<a href="#{{key}}">{{name}}</a>{% endfor %}</nav>
 <div id="warning"></div>
 <section id="overview"><div id="cards" class="row"></div><h2>Queue</h2><div id="counts" class="row"></div><h2>Services</h2><pre id="services"></pre></section>
 <section hidden id="process"><h2>Active worker and child processes</h2><pre id="active"></pre><h2>Deferred jobs</h2><div class="scroll" id="wait"></div><h2>Recent activity · UTC</h2><div class="scroll" id="events"></div></section>
@@ -1428,6 +1450,10 @@ WEB_HTML=WEB_STYLE+"""<header><h1>Swarm <b>/</b> Operations</h1><small id="clock
 <input name="order" required placeholder="primary secondary"><button>Save order</button></form>
 <form action="/routing" method="post"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="role" value="adaptive">
 <button name="order" value="on">Enable adaptive routing</button><button name="order" value="off">Disable adaptive routing</button></form></section>
+<section hidden id="automation"><h2>Automation</h2><pre id="timer"></pre><p>Pause stops future scheduled steps. Active jobs, manual runs and updates continue. Plans still require approval.</p>
+<p>First setup via SSH in the repository: swarm probe &amp;&amp; ./install.sh --enable-timer</p>
+<form action="/automation" method="post"><input type="hidden" name="csrf" value="{{csrf}}">
+<button name="action" value="pause">Pause scheduling</button><button name="action" value="resume">Resume scheduling</button></form></section>
 <section hidden id="diagnostics"><h2>Shareable diagnostic summary</h2><p>Review before sharing. Excludes task text, project names, credentials, endpoint names and source files.</p>
 <button id="copy">Copy diagnostics</button><pre id="report"></pre></section>
 <script src="/app.js"></script>"""
@@ -1481,6 +1507,7 @@ async function refresh(){
   table('installs',deployments,['utc','action','pr','commit']);
   if(!el('live').hidden) get('/backends').then(rows=>table('models',rows,['provider','model','roles','state','ms'])).catch(()=>el('models').textContent='Monitor unavailable');
   if(!el('routing').hidden) el('orders').textContent=JSON.stringify({...await get('/routing'),adaptive:i.adaptive},null,2);
+  el('timer').textContent='Task timer · '+i.task_timer;
   el('report').textContent=JSON.stringify(i,null,2);
  }catch(e){el('warning').textContent='Dashboard disconnected. Retrying…'}
  finally{setTimeout(refresh,5000)}
@@ -1496,6 +1523,7 @@ def main(args):
     if cmd in ('profile','remember','memory','forget'): return project_command(cmd,a)
     if cmd=='update':
         os.execv(sys.executable,[sys.executable,'-I',str(D/'update.py'),*a])
+    if cmd=='automation': return automation(a[0] if a else 'status')
     if cmd=='web': return web_command(a)
     if cmd=='learn': return learn(a)
     if cmd=='audit': return audit_command(a)
@@ -1622,6 +1650,7 @@ def main(args):
     print('profile REPO /absolute/file ... | remember REPO "decision" | memory REPO | forget REPO NOTE_ID')
     print('update [check|apply|enable|disable|status|rollback] [--pr NUMBER] [--merge] (requires Actions for candidates)')
     print('discover REPO "task" | add/explore REPO "task" --auto')
+    print('automation status|pause|resume')
     print('web enable|allow REPO|status|token|disable')
     print('learn ID accept|reject "practice"')
     print('audit [daily REPO task FILE ... | remove ID] | briefing')

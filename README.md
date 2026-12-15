@@ -218,3 +218,5 @@ Backends checks local model listings while the tab is visible. Cloud credentials
 Select a pending job in Jobs to approve its plan, cancel it or request revisions. Only registered projects qualify. The CLI rechecks the displayed job under the worker lock.
 
 Routing can reorder existing backend aliases and toggle adaptive routing. Register new URLs and credential references over SSH with swarm fallback add.
+
+After swarm probe and ./install.sh --enable-timer, use swarm automation status|pause|resume or Automation in the console. Pause persists by disabling the managed task timer. Active runs and update checks continue.
