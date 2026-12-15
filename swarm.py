@@ -2225,6 +2225,44 @@ def deepinfra(args):
     print('Preview only. Append --apply to activate.')
 
 
+def quality_case(role):
+    source='def add(a,b): return a-b'
+    task="Python add must sum two numbers. Source in calc.py: "+source
+    if role in ('developer','repair'):
+        return task+'. Output only JSON {"old":"wrong expression","new":"correct expression"}'
+    if role=='reviewer':
+        return task+'. Output only JSON {"defect":true or false,"operator":"incorrect symbol"}'
+    if role=='planner':
+        return task+'. Output only JSON {"path":"filename","expected":number for add(5,2),"actual":number for add(5,2)}'
+    return task+'. Output only JSON {"quote":"exact return statement","result":number currently returned for add(5,2)}'
+
+
+def quality_score(role,raw):
+    data=json.loads(raw)
+    expected={'planner':{'path':'calc.py','expected':7,'actual':3},
+              'explorer':{'quote':'return a-b','result':3},
+              'reviewer':{'defect':True,'operator':'-'}}.get(role,{'old':'a-b','new':'a+b'})
+    check(isinstance(data,dict),'Expected JSON object')
+    return sum(type(data.get(k))==type(v) and str(data[k]).replace(' ','')==str(v).replace(' ','')
+               for k,v in expected.items()),len(expected)
+
+
+def quality(args):
+    check(len(args)==1 and args[0] in SPECIALISTS,'Choose a specialist')
+    role=args[0]
+    lock()
+    for spec in routes(role):
+        if spec.get('cloud'): continue
+        try:
+            answer=backend(spec,specialize(role,quality_case(role)),role)
+            hits,total=quality_score(role,answer)
+            result=f'{hits}/{total}'
+        except FAILURES:
+            result='invalid'
+        record('quality-'+role,result,describe(spec))
+        print(describe(spec),result)
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -2254,6 +2292,7 @@ def main(args):
     if cmd=='service': return service(a)
     if cmd=='gpu': return gpu(a)
     if cmd=='deepinfra': return deepinfra(a)
+    if cmd=='quality': return quality(a)
     if cmd=='health': return health()
     if cmd=='adaptive': return adaptive(a)
     if cmd=='cloud': return cloud_command(a)
@@ -2388,6 +2427,7 @@ def main(args):
     print('service heartbeat|inkling enable|disable|status')
     print('gpu [add ALIAS USER@HOST | remove ALIAS]')
     print('deepinfra [ROLE MODEL [--apply]]')
+    print('quality ROLE')
     print('automation status|pause|resume')
     print('web enable|allow REPO|status|token|disable')
     print('learn ID accept|reject "practice"')

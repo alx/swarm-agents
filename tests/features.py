@@ -175,3 +175,8 @@ with tempfile.TemporaryDirectory() as home:
         reject(lambda:s.deepinfra_checks('probe','demo'))
         (s.D/'budget.json').unlink()
 
+
+    assert s.quality_score('repair','{"old":"a-b","new":"a+b"}')==(2,2)
+    assert s.quality_score('planner','{"actual":3}')==(1,3)
+    assert s.quality_score('reviewer','{"defect":false}')[0]==0
+

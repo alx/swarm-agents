@@ -328,3 +328,9 @@ Parallel children try idle local hosts in configured order, then wait for occupi
 `deepinfra [ROLE MODEL [--apply]]`
 
 Run swarm deepinfra to list supported IDs. Set swarm cloud and swarm budget first. Preview a role and model, then explicitly append --apply to add the last fallback. Use only nonsecret context. The wizard never sends a paid probe or changes global defaults. Caps can still be changed separately.
+
+### quality
+
+`quality ROLE`
+
+One synthetic arithmetic bug is evaluated against role-specific expected fields. Scores measure this small fixture only. Inspect swarm metrics for latency and swarm quality for correctness. This command never changes routing.
