@@ -42,3 +42,167 @@ Run `bash tests/smoke.sh` without network, GPUs or real credentials.
 * For a trusted, standard-library Python job such as the calculator, pull the runtime once with `docker pull python:3.13-slim`, then use `swarm qa 3`. Requires Docker access. Only selected top-level Python files are copied via stdin. The disposable container has no host mounts or network. Test output is untrusted. No tests discovered or a failing suite returns an error. Repositories requiring fixtures, packages or builds need their own checks.
 
 These checks are explicit and advisory. Neither changes job state, repairs files nor authorizes publishing. Rerun after edits. The timer never starts containers.
+
+### Review policy
+
+The worker computes the verdict from the highest validated severity. Critical findings require human review. Major findings request revision. Minor and informational findings are advisory. Empty findings mean acceptance. No verdict grants permission to publish.
+
+## Role routing
+
+Without a routes file the original local provider remains the sole route. To enable fallback, create a private ~/.local/share/lamai-swarm/routes.json. Replace sample hosts, ports and model IDs with your own. Each route is tried once per request in order. Connection failures, unavailable local models, deadlines and failed or empty Pi responses advance to the next route. When all routes fail, queued steps use the bounded outage schedule below. Malformed application JSON follows the existing validation policy.
+
+```json
+{
+  "default": ["primary", "secondary", "proxy"],
+  "roles": {"reviewer": ["secondary", "primary", "proxy"]},
+  "backends": {
+    "primary": {"provider":"gpu-host","host":"gpu-host","port":8081,"model":"qwen4"},
+    "secondary": {"provider":"other","host":"other","port":8080,"url":"http://other:8080/v1","model":"local-model","timeout":120},
+    "proxy": {"provider":"gateway","host":"example.org","port":443,"url":"https://example.org/v1","model":"remote-model","cloud":true,"key_env":"GATEWAY_KEY"}
+  }
+}
+```
+
+Local URLs must expose an unauthenticated models list. Omit url to reuse a named Pi provider. Only add trusted endpoints. Remove proxy from both lists if you want local-only operation. Cloud routes send selected snapshots and prompts and may incur costs on retries. Use HTTPS and a key variable available to the invoking process, including systemd for unattended use. Set provider-side spending limits. Never store keys in routes.json. Default Pi deadline is 180 seconds per attempt. Roles include planner, developer, reviewer and probe. Run `swarm workers reviewer` for availability without inference and `swarm probe` to exercise routing. Run `python3 tests/routes.py` from the checkout for loopback tests.
+
+## Observability
+
+`swarm history ID` lists UTC state changes, review verdicts, inference attempts and QA timings from this upgrade onward. `swarm metrics` aggregates timed attempts by role, backend and outcome, including retries. A response means transport success only. Elapsed time includes endpoint checks and Pi startup. Events contain no prompts or model replies. The jobs table still holds snapshots. Text mode does not provide authoritative billing or token counts.
+
+## Bounded verification
+
+Run `swarm verify 3` for Docker QA followed by a fresh review. A failed test or blocking verdict exits nonzero. Use `swarm verify 3 --repairs 2` to allow at most two speculative attempts per invocation. Repairs may send the last 2,000 characters of failing unittest output to the repair route. Use only nonsecret fixtures. Critical findings, invalid responses and infrastructure errors stop the loop. Candidates cannot edit test modules and must pass both stages. A successful candidate is saved as a private patch after checking it against the current worktree. Inspect the printed file and use `git apply /absolute/path.patch` from that worktree if satisfied. Rerun verification after applying. No automatic changes to the worktree, commits or publishing.
+
+## Project instructions and curated memory
+
+From a repository root, register reviewed text with `swarm profile "$PWD" "$PWD/AGENTS.md" "$HOME/.agents/skills/tdd/SKILL.md"`. This copies up to five files (8 KB each) as guidance. No scripts or plugin tools are loaded. Register again to refresh or use `swarm profile "$PWD" --clear`.
+
+Use `swarm remember "$PWD" "Preserve existing CSV headings"`, `swarm memory "$PWD"` and `swarm forget "$PWD" 1`. Only the latest ten decisions and registered instructions are captured in **new** jobs and sent to configured models. Deleting a note does not erase older job snapshots. Use nonsecret guidance. Paths to the repo and instruction files must be absolute. Worktrees have separate profiles.
+
+## Read-only exploration
+
+`swarm explore "$PWD" "Which assumptions deserve a regression test?" README.md` creates a research job on the explorer route. Use `swarm run` or the timer and read the report via `swarm show ID`. Verified excerpts establish where a quote came from. Interpretations still need review. The report cannot enter the implementation queue. Create a separate development task if desired. Exploration has no internet or live tools.
+
+## Monitoring over SSH or in Herdr
+
+In a dedicated pane run `watch -n 3 -t "$HOME/.local/share/lamai-swarm/swarm dashboard"`. The snapshot prioritizes paused jobs, approvals and pending work. It shows recent events and durations without sending prompts, probing endpoints or exposing task text. Use `swarm list` for the complete queue. This requires no Herdr configuration changes.
+
+### Configure from the terminal
+
+```bash
+swarm fallback
+swarm fallback add second http://other:8080/v1 local-model
+swarm fallback add proxy https://example.org/v1 remote-model --key-env GATEWAY_KEY
+swarm fallback order reviewer second primary proxy
+swarm workers reviewer
+swarm probe
+```
+
+Replace sample values with your OpenAI-compatible base URLs and exact model IDs. The first add names the legacy route primary. Add appends to the default order only. Explicit role lists stay pinned until edited. Use `swarm fallback order default primary second` or `swarm fallback remove proxy` to change the default or remove a route everywhere. The previous configuration is backed up alongside routes.json. Only pass environment variable names, never actual keys. A fresh probe may incur charges if a cloud route is reached.
+
+### Outages
+
+If every route fails during a queued step, the command exits nonzero and keeps the original approval state. Future worker runs skip the job for 2, 5 and 15 minutes respectively. The fourth failure pauses it. Use `swarm retry ID` to reset the delay, or let the timer poll. Malformed plans, QA, interactive reviews and publication are never rescheduled by this policy. Timeouts may already have consumed provider capacity or incurred charges.
+
+## Cloud allowance
+
+Use `swarm cloud 0` to skip routes marked cloud, `swarm cloud 10` for ten cloud dispatches per UTC day across all jobs and probes, `swarm cloud` to inspect usage, and `swarm cloud unlimited` to remove the cap. No cloud backend is enabled by default. Once explicitly registered, cloud routes are uncapped unless you set a limit. Mark all paid endpoints as cloud. Each Pi invocation counts even if it fails. Internal provider retries, tokens and dollar charges are not observable here. This setting does not affect interactive Pi sessions or routes configured as local.
+
+### Diagnosing a failed probe
+
+Run `swarm workers probe` for the availability check, then `swarm probe` for actual inference. A local catalog entry only confirms that the model is advertised. The probe distinguishes endpoint configuration errors, HTTP status, invalid model lists, missing model IDs, inference process failures and unexpected replies. Diagnostics can include up to ten model identifiers but omit raw response bodies and Pi output. Review names before sharing. Only registered routes participate in failover.
+
+## Automatic updates from alx PRs
+
+For an existing managed installation, use the commands below. If the installed worker predates the update command, run `python3 -I update.py apply` from this source revision first. The updater can bootstrap from a worker whose bytes match an eligible PR head.
+
+```bash
+swarm update check                 # download eligible Git objects and show the candidate
+swarm update apply                 # test and install now
+swarm update enable                # user timer, first run in one minute, then every 30 minutes
+swarm update status
+journalctl --user -u lamai-swarm-update.service -n 40
+swarm update disable
+swarm update rollback              # disable timer and restore previous worker
+```
+
+This timer is separate from task execution. Enabling it authorizes automatic execution of code and tests from **unmerged** same-repository PRs opened by GitHub user alx. This trusts the PR author and the people allowed to push to those branches. Tests use a temporary home and a minimal environment, not a security sandbox. No GitHub token is required for public API and HTTPS Git access. Network errors and rate limits fail the run.
+
+The updater uses a private bare Git cache. It ignores forks, drafts, other authors and closed unmerged PRs. It follows exact PR head commits (open or merged), not merge results. Only a fast-forward from the installed worker is allowed. A separate branch off an older revision cannot replace the stack. If eligible descendants diverge, use `swarm update check --pr NUMBER` then `swarm update apply --pr NUMBER` to choose a lineage. A squash, rebase or manual worker edit may require a deliberate manual upgrade.
+
+The candidate must pass compilation, smoke and routing tests. The updater rechecks author, source and SHA after tests and takes worker.lock before atomic replacement. No job execution, model calls or checkout changes. Merge and remote deletion require the explicit --merge option. Only the single-file worker is auto-updated. The trusted updater and systemd configuration are maintained through manual installer upgrades. Rollback restores the executable only, not queue data or schema. The updater's own offline integration test is `python3 tests/updater.py`.
+
+## Latency and routing
+
+Run `swarm health` for local resource readings and recent timings. `swarm benchmark reviewer` automatically measures every local route for that role with a single READY prompt. Omit the role for developer. Cloud requires an explicit `--cloud` and respects the dispatch limit. With `swarm adaptive on`, the latest benchmark within six hours orders measured local slots by success then latency. Unmeasured slots and cloud remain fixed, and probes retain configured order. Run `swarm adaptive off` to restore fixed preferences. Benchmark response time does not measure coding quality.
+
+## Find context at HEAD
+
+Preview with `swarm discover "$PWD" "check programme metrics"`. Queue with `swarm explore "$PWD" "check programme metrics" --auto` or `swarm add` with the same arguments. Selection is recalculated at enqueue time. Explicit paths remain supported. Up to 80 filename-ranked source and documentation candidates are scored by keyword overlap, then up to six committed files fit within 28 KB. Hidden paths and common sensitive or generated files are skipped. Heuristics can miss secrets or relevant files. Use only trusted, nonsecret repos with --auto.
+
+## Web research
+
+`swarm research "Compare published claims" https://example.org/article` snapshots one to three explicit public HTTPS pages using curl and queues a read-only explorer report. Run the worker and inspect the report for URL and quote evidence. No search engine, browser session, redirects, model-selected URLs or credentials. Public IPv4 only, no query strings, maximum 512 KiB per page and 10,000 normalized characters per excerpt. Source text is untrusted and may reach configured inference providers. The worker verifies quoted text against the saved excerpt, not the underlying claim.
+
+## Delegation
+
+Use `swarm split ID` instead of approving a pending proposal to delegate 2–5 independent tasks. Inspect `swarm children ID`. The parent becomes delegated. Children inherit the original commit and a subset of selected files. Each development child needs fresh human approval. Overlapping developer paths and recursive splits are rejected. Research children produce reports only. Jobs run serially. Cancellation and merging are per child.
+
+## Daily audits
+
+Register `swarm audit daily "$PWD" "Identify regressions" README.md`. The next `swarm run` queues a read-only report, then repeats at 24-hour intervals while the existing worker timer runs. Each audit snapshots the named files at the current commit. Select only trusted files suitable for all configured explorer routes. Pending or paused audits suppress duplicates. Failed snapshots retry after an hour. Use `swarm audit`, `swarm audit remove ID` and `swarm briefing` for current status and the last 24 hours of reports. No messages are sent. The update timer is separate from the task timer.
+
+## Learn from review decisions
+
+Use `swarm learn 3 reject "Runtime type restrictions on numeric inputs"` or `swarm learn 3 accept "Test Decimal compatibility"`. Describe the practice itself. The command saves an attributed Avoid or Prefer note, without approving, rejecting or editing the job. New jobs receive the latest ten project notes. Use `swarm memory "$PWD"` to inspect and `swarm forget "$PWD" NOTE_ID` to remove. A reviewer's opinion alone never becomes a standing preference.
+
+## Local Flask dashboard
+
+Python venv support and a user systemd session are required. The optional service uses Waitress and installs Flask and Waitress in a dedicated environment. Run on the worker host:
+
+```bash
+swarm web allow "$HOME/swarm-playground"
+swarm web enable
+swarm web status
+swarm web token
+```
+
+Run the SSH forwarding command printed by status on your workstation. Visit http://127.0.0.1:8765 and enter the token locally. The service binds to loopback, asks the OS for a free port, and tries to reuse it next time. Use status after restarting. Do not share the token, expose the service publicly or register untrusted repositories.
+
+Overview, Processes, Jobs, New task and Diagnostics refresh every five seconds. Only the active swarm worker and direct children are shown. Task submission uses the installed CLI, registered roots and committed files. Web users cannot approve, run, deploy or publish jobs. New jobs need the task timer or a manual swarm run. Only share the reviewed diagnostics panel, not job details. Use `swarm web disable` to stop the service. Restart with `systemctl --user restart lamai-swarm-web.service` after worker updates. Test with `python3 tests/web.py` in a Flask 3.1 and Waitress 3 environment.
+
+## Required GitHub Actions validation
+
+New worker revisions via the updater (manual apply and automatic polling) must have a successful completed **Swarm validation** pull_request workflow for this repository, PR number and exact head SHA. The latest matching run wins. Missing, stale, pending, skipped, cancelled, failed or inaccessible validation blocks activation. The updater pins the workflow file digest, runs local regression tests, then checks the PR identity and run ID/attempt again. Updating the workflow definition requires reviewing and manually refreshing the trusted updater digest. No bypass flag. This is an installation gate, independent of GitHub branch protection. Direct manual file installs and restoring a local backup do not use this gate.
+
+Older updater helpers must be replaced explicitly before resuming the timer. Stop the previous timer and any running update service. From a trusted copy of this revision, use the following for an already managed worker. This replaces only the helper before it validates and installs the new worker.
+
+```bash
+D="$HOME/.local/share/lamai-swarm"
+install -m 700 update.py "$D/update.py.new"
+mv -f "$D/update.py.new" "$D/update.py"
+python3 -I "$D/update.py" apply
+```
+
+If validation is pending, wait for the workflow to finish and retry. After success, use `swarm update enable`. This gate does not require the prior stacked PRs to have their own runs. CI tests the cumulative candidate.
+
+### Dashboard dependency recovery
+
+If web-env already contains Python but lacks pip, rerun `swarm web enable`. It reuses that environment and uses `uv pip install --python` when uv is on PATH. Otherwise it attempts `ensurepip` in the virtual environment. On Debian or Ubuntu with neither available, install uv or the python3-venv package matching /usr/bin/python3. Flask and Waitress must import in the service interpreter before restart. No global pip installation is needed.
+
+## Merge on the worker after validation
+
+For an existing installation, first replace the trusted update.py helper as described above. Use the same user whose GitHub CLI is authenticated on the worker. Check `gh auth status --hostname github.com`. This feature targets only alx/swarm-agents.
+
+```bash
+swarm update apply --pr 25 --merge   # one-time validation, merge and cleanup
+swarm update enable --merge          # persist merge mode in the 30-minute timer
+swarm update status
+journalctl --user -u lamai-swarm-update.service -n 40
+```
+
+With this option, open candidates must target main directly and contain current main. Future PRs should start from up-to-date main. The cumulative bootstrap PR includes its ancestor stack. No automatic retargeting or blanket branch deletion. Divergent heads require explicit selection. The timer only processes the selected eligible candidate.
+
+After required Actions and local tests pass, the updater locks the worker, rechecks identity, base, clean merge state and validation attempt, and uses the authenticated gh API to request a merge commit pinned to the tested head. It never requests admin override. After confirmation it installs the worker. Remote branch deletion requires the merged head to be present in main, an unchanged unprotected branch, and no open PR depending on or reusing it. Git uses gh as the credential helper and an exact SHA lease. No local branch is removed. Failures after merge cannot undo the remote merge. Check the journal for a retained branch or installation failure. Local rollback does not revert GitHub history.
+
+Use `swarm update enable` without the flag to restore installation-only polling, or `swarm update disable` to stop the timer. Interactive apply needs its own --merge flag. An updated worker does not replace the trusted helper. The service must have access to the user's gh credentials and appropriate repository permissions. Never put tokens in a unit file.

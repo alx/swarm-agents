@@ -19,6 +19,10 @@ case ${1:---dry-run} in
   fi
   exec 9>"$D/worker.lock"
   flock -n 9 || { echo "Worker busy; retry after it finishes"; exit 1; }
+  if [[ -f "$U/lamai-swarm-update.timer" ]] && grep -qx '# managed by swarm-agents update.py' "$U/lamai-swarm-update.timer"; then
+    systemctl --user disable --now lamai-swarm-update.timer
+    systemctl --user stop lamai-swarm-update.service
+  fi
   dest="$D.saved-$(date +%s)"
   [[ ! -e "$dest" ]]
   mv "$D" "$dest"
@@ -30,7 +34,7 @@ esac
 for x in pi git python3; do command -v "$x"; done
 python3 -I -c 'import sqlite3,sys; assert sys.version_info >= (3,9)'
 [[ -r "$HOME/.pi/agent/models.json" ]]
-echo "Private worker: $D/swarm. Direct Qwen4 only. No changes to Pi or Herdr."
+echo "Private worker: $D/swarm. Local routing with optional routes.json. No changes to Pi or Herdr."
 if [[ ${1:-} == --enable-timer ]]; then
   [[ -f "$D/.owned-v1" && -f "$D/probe-qwen4-ok" ]] || { echo "Install and run swarm probe first"; exit 1; }
   mkdir -p "$U"
@@ -88,12 +92,17 @@ cat "$(dirname "$0")/swarm.py" > "$candidate"
 if [[ ! -e "$D/provider" ]]; then printf '%s\n' "$provider" > "$D/provider"; fi
 chmod 700 "$candidate"
 "$candidate" help
+helper="$(dirname "$0")/update.py"
+if [[ -f "$helper" ]]; then
+  install -m 700 "$helper" "$D/update.py.new"
+  mv -f "$D/update.py.new" "$D/update.py"
+fi
 if [[ -f "$D/swarm" ]]; then
   if cmp -s "$candidate" "$D/swarm"; then echo 'Already up to date'; exit 0; fi
   backup=$(mktemp "$D/swarm.backup.XXXXXXXX")
   cp -p "$D/swarm" "$backup"
   echo "Previous executable saved as $backup"
 fi
-rm -f "$D/probe-qwen4-ok"
+rm -f "$D/probe-qwen4-ok" "$D/installed.sha"
 mv -f "$candidate" "$D/swarm"
 echo "Installed. Next: $D/swarm probe"
