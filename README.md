@@ -270,3 +270,9 @@ Opt in with swarm budget 100 10 for a daily USD 1 reservation budget and 10 cent
 Use the authenticated gh CLI to import one open issue per commit from the local origin. Selected committed files and issue text enter the explorer context. Inspect issue contents for secrets first. No remote writes or automatic implementation.
 
 Deployments accepts typed UPDATE to trigger the managed service with its existing merge policy, or ROLLBACK to invoke the trusted helper. Rollback disables the update timer and restores worker code only. Check the user journal and restart the web service after a change.
+
+### campaign
+
+`campaign [create NAME "task" REPO FILE [REPO FILE ...] | pause|resume|remove NAME]`
+
+Group up to eight repository and committed file pairs under one daily maintenance question. Each repository produces a separate read-only report via the existing audit scheduler. Pause and remove affect future schedules only. Enable scheduled runs separately.

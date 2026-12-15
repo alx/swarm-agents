@@ -534,6 +534,7 @@ def audit_command(args):
     lock()
     if args[0]=='remove':
         with db:
+            db.execute('delete from campaigns where audit=?',(int(args[1]),))
             db.execute('delete from audits where id=?',(int(args[1]),))
         return
     check(len(args)>=4 and args[0]=='daily','audit daily REPO "task" FILE ...')
@@ -549,7 +550,8 @@ def audit_command(args):
 
 def enqueue_audits():
     now=int(time.time())
-    for row in db.execute('select * from audits where due<=?',(now,)).fetchall():
+    for row in db.execute('select * from audits where due<=? and id not in '
+                          '(select audit from campaigns where paused=1)',(now,)).fetchall():
         previous=db.execute('select state from jobs where id=?',(row['last_job'],)).fetchone()
         if previous and previous[0] in ('exploring','paused-exploring'):
             continue
@@ -1920,6 +1922,43 @@ def issue(args):
     print(job,'exploring',item['html_url'])
 
 
+db.execute('create table if not exists campaigns(name text,audit integer primary key,paused integer default 0)')
+
+
+def campaign(args):
+    if not args:
+        for row in db.execute('select name,paused,repo,files,last_job from campaigns join audits on audit=id'):
+            print(json.dumps(dict(row)))
+        return
+    check(len(args)>=2 and re.fullmatch('[a-zA-Z0-9_-]{1,48}',args[1]),'Expected campaign name')
+    action,name,*rest=args
+    lock()
+    exists=db.execute('select 1 from campaigns where name=?',(name,)).fetchone()
+    with db:
+        if action=='create':
+            check(not exists and 3<=len(rest)<=17 and len(rest)%2 and rest[0].strip(),'New campaign needs task and up to eight REPO FILE pairs')
+            task=rest[0]
+            safe(task)
+            grouped={}
+            for raw,path in zip(rest[1::2],rest[2::2]):
+                repo=Path(raw).resolve(strict=True)
+                check(Path(git(repo,'rev-parse','--show-toplevel').strip()).resolve()==repo and allowed_path(path)
+                      and git(repo,'ls-tree','HEAD','--',path).startswith('100')
+                      and int(git(repo,'cat-file','-s','HEAD:'+path))<32000,'Invalid campaign target')
+                grouped.setdefault(str(repo),[]).append(path)
+            for repo,files in grouped.items():
+                audit=db.execute('insert into audits(repo,task,files,due) values(?,?,?,0)',
+                                 (repo,task,json.dumps(files))).lastrowid
+                db.execute('insert into campaigns(name,audit) values(?,?)',(name,audit))
+        else:
+            check(exists and not rest and action in ('pause','resume','remove'),'Unknown campaign or operation')
+            if action=='remove':
+                db.execute('delete from audits where id in (select audit from campaigns where name=?)',(name,))
+                db.execute('delete from campaigns where name=?',(name,))
+            else:
+                db.execute('update campaigns set paused=? where name=?',(int(action=='pause'),name))
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -1942,6 +1981,7 @@ def main(args):
     if cmd=='parallel': return parallel(a)
     if cmd=='budget': return budget(a)
     if cmd=='issue': return issue(a)
+    if cmd=='campaign': return campaign(a)
     if cmd=='health': return health()
     if cmd=='adaptive': return adaptive(a)
     if cmd=='cloud': return cloud_command(a)
@@ -2069,6 +2109,7 @@ def main(args):
     print('parallel [1..4]')
     print('budget [DAILY_CENTS RESERVE_CENTS|off]')
     print('issue REPO NUMBER FILE ...')
+    print('campaign [create NAME "task" REPO FILE [REPO FILE ...] | pause|resume|remove NAME]')
     print('automation status|pause|resume')
     print('web enable|allow REPO|status|token|disable')
     print('learn ID accept|reject "practice"')
