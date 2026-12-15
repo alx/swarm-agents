@@ -226,3 +226,9 @@ swarm stats and Performance summarize the latest 2,000 timed attempts by role an
 Use swarm compare "How do the charts load data?" ~/project-a ~/project-b or the Compare tab. The explorer receives matching committed text from two to four trusted projects together. Check the explorer route before combining private code. Reports require exact citations from each project and include pinned revisions. No edits are scheduled.
 
 After deployment refresh the separately trusted update.py manually and restart lamai-swarm-web.service. On an already installed worker, merge mode rechecks an apparently open PR via gh to handle stale public status after a merge.
+
+### providers
+
+`providers discover | models PROVIDER | import ALIAS PROVIDER MODEL`
+
+Discovery lists Pi catalog entries, without validating access. Import creates an unused cloud alias. For built-in providers such as DeepInfra, only the selected API key record enters a temporary private agent directory. Extension-only providers, OAuth refresh and shell credentials are unsupported. Set a cloud limit before assigning the alias with fallback order. Use only nonsecret committed context.

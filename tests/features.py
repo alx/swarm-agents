@@ -36,3 +36,17 @@ with tempfile.TemporaryDirectory() as home:
     with patch.object(s,'ask',return_value=json.dumps([sub,dict(sub,role='explorer')])):
         s.split_job(job)
     assert [r[0] for r in s.db.execute('select state from jobs order by id')]==['delegated','queued','exploring']
+
+    auth=Path(home)/'.pi/agent/auth.json'
+    auth.parent.mkdir(parents=True,exist_ok=True)
+    auth.write_text(json.dumps({'demo':{'type':'api_key','key':'!bad'}}))
+    reject(lambda:s.pi_auth('demo'))
+    auth.write_text(json.dumps({'demo':{'type':'api_key','key':'fixture'},'other':{}}))
+    def fake_pi(*args,**kw):
+        if '--list-models' in args[0]: return subprocess.CompletedProcess([],0,'demo model 128k')
+        assert list(json.loads((Path(kw['env']['PI_CODING_AGENT_DIR'])/'auth.json').read_text()))==['demo']
+        return subprocess.CompletedProcess([],0,'READY')
+    with patch.object(s.sp,'run',side_effect=fake_pi):
+        assert ('demo','model') in s.pi_catalog()
+        assert s.native_pi(dict(provider='demo',model='model'),'ping','probe')=='READY'
+

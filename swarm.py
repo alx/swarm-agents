@@ -72,7 +72,7 @@ def routes(role):
     result = []
     for name in names:
         spec = config['backends'][name]
-        check(isinstance(spec,dict) and set(spec) <= {'provider','model','host','port','timeout','cloud','url','key_env'},
+        check(isinstance(spec,dict) and set(spec) <= {'provider','model','host','port','timeout','cloud','url','key_env','native'},
               'Unexpected backend fields')
         check(all(isinstance(spec.get(k),str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:/-]*',spec[k])
                   for k in ('provider','model','host')), 'Invalid backend identifiers')
@@ -143,6 +143,9 @@ def backend(spec, prompt=None, role='probe'):
     provider, model = spec['provider'], spec['model']
     host, port = spec['host'], spec['port']
     cloud = spec.get('cloud', False)
+    if spec.get('native'):
+        require_backend(cloud,'Native Pi routes require cloud controls')
+        return native_pi(spec,prompt,role)
     if 'url' in spec:
         cfg = {'baseUrl':spec['url'], 'apiKey':spec.get('key_env','local')}
     else:
@@ -927,7 +930,13 @@ def manage_routes(args):
         print(json.dumps({key:config[key] for key in ('default','roles')},indent=2))
         return
     action, *rest = args
-    if action=='add':
+    if action=='native':
+        alias,provider,model=rest
+        check(re.fullmatch('[a-zA-Z][a-zA-Z0-9_-]*',alias) and alias not in backends,'Invalid alias')
+        check((provider,model) in pi_catalog(),'Unknown Pi model')
+        pi_auth(provider)
+        backends[alias]=dict(provider=provider,model=model,host='native',port=443,cloud=True,native=True)
+    elif action=='add':
         check(len(rest) in (3,5), 'fallback add NAME BASE_URL MODEL [--key-env VARIABLE]')
         name, url, model = rest[:3]
         check(re.fullmatch(r'[a-zA-Z][a-zA-Z0-9_-]*',name) and name not in backends,
@@ -1594,6 +1603,58 @@ refresh();
 """
 
 
+def pi_catalog():
+    result=sp.run(['pi','--list-models'],capture_output=True,text=True,timeout=40,check=True)
+    pairs=set()
+    for line in result.stdout.splitlines():
+        fields=line.split()
+        if len(fields)>=3 and fields[0]!='provider' and all(
+                re.fullmatch('[A-Za-z0-9][A-Za-z0-9._:/-]*',v) for v in fields[:2]):
+            pairs.add(tuple(fields[:2]))
+    return pairs
+
+
+def pi_auth(provider):
+    auth=json.loads((Path.home()/'.pi/agent/auth.json').read_text()).get(provider,{})
+    key=auth.get('key')
+    check(auth.get('type')=='api_key' and isinstance(key,str) and key.strip()
+          and not key.lstrip().startswith('!'),'Requires a Pi API key, no shell or OAuth credentials')
+    return {'type':'api_key','key':key}
+
+
+def native_pi(spec,prompt,role):
+    provider=spec['provider']
+    auth=pi_auth(provider)
+    if not cloud_allowed():
+        if prompt is None: return 'disabled by cloud limit'
+        raise ValueError('Cloud allowance exhausted')
+    if prompt is None: return 'Pi credential configured (untested)'
+    with tempfile.TemporaryDirectory(dir=D) as tmp:
+        agent=Path(tmp)/'agent'
+        agent.mkdir(mode=0o700)
+        (agent/'auth.json').write_text(json.dumps({provider:auth}))
+        command=['pi','--print','--no-session','--no-extensions','--no-skills',
+                 '--no-context-files','--no-prompt-templates','--no-tools',
+                 '--provider',provider,'--model',spec['model'],'--system-prompt',
+                 'Only transform the supplied data. No tools or execution. Follow the exact output schema.']
+        record(role,'cloud-dispatch',describe(spec))
+        r=sp.run(command,cwd=tmp,input=prompt,text=True,capture_output=True,timeout=180,
+                 env=dict(os.environ,PI_CODING_AGENT_DIR=str(agent),PI_SKIP_VERSION_CHECK='1'))
+        require_backend(r.returncode==0 and r.stdout.strip(),'Native Pi dispatch failed')
+        return r.stdout.strip()
+
+
+def providers(args):
+    if len(args)==4 and args[0]=='import':
+        return manage_routes(['native',*args[1:]])
+    check(args in ([],['discover'],['list']) or (len(args)==2 and args[0]=='models'),'Invalid providers command')
+    pairs=pi_catalog()
+    for name in sorted({p for p,m in pairs}):
+        models=sorted(m for p,m in pairs if p==name)
+        if len(args)<2: print(name,len(models))
+        elif args[1]==name: print(*models,sep='\n')
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -1609,6 +1670,7 @@ def main(args):
     if cmd=='compare': return compare(a)
     if cmd=='research': return research(a)
     if cmd=='benchmark': return benchmark(a)
+    if cmd=='providers': return providers(a)
     if cmd=='health': return health()
     if cmd=='adaptive': return adaptive(a)
     if cmd=='cloud': return cloud_command(a)
@@ -1729,6 +1791,7 @@ def main(args):
     print('profile REPO /absolute/file ... | remember REPO "decision" | memory REPO | forget REPO NOTE_ID')
     print('update [check|apply|enable|disable|status|rollback] [--pr NUMBER] [--merge] (requires Actions for candidates)')
     print('discover REPO "task" | add/explore REPO "task" --auto')
+    print('providers discover | models PROVIDER | import ALIAS PROVIDER MODEL')
     print('automation status|pause|resume')
     print('web enable|allow REPO|status|token|disable')
     print('learn ID accept|reject "practice"')
