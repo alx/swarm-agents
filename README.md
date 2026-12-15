@@ -42,3 +42,7 @@ Run `bash tests/smoke.sh` without network, GPUs or real credentials.
 * For a trusted, standard-library Python job such as the calculator, pull the runtime once with `docker pull python:3.13-slim`, then use `swarm qa 3`. Requires Docker access. Only selected top-level Python files are copied via stdin. The disposable container has no host mounts or network. Test output is untrusted. No tests discovered or a failing suite returns an error. Repositories requiring fixtures, packages or builds need their own checks.
 
 These checks are explicit and advisory. Neither changes job state, repairs files nor authorizes publishing. Rerun after edits. The timer never starts containers.
+
+### Review policy
+
+The worker computes the verdict from the highest validated severity. Critical findings require human review. Major findings request revision. Minor and informational findings are advisory. Empty findings mean acceptance. No verdict grants permission to publish.
