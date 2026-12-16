@@ -37,7 +37,12 @@ if [[ "$action" == --prepare ]]; then
         git clone --depth 1 https://github.com/simplexai-labs/PolyStrata.git "$root"
     fi
     [[ -x "$root/setup.sh" ]] || { echo "Missing $root/setup.sh"; exit 1; }
-    (cd "$root" && ./setup.sh --setup --family inkling --model UD-Q2_K_XL --port 8083 --no-start)
+    models="${INKLING_MODELS_DIR:-$HOME/Models/PolyStrata}"
+    [[ "$models" == /* ]] || { echo 'INKLING_MODELS_DIR must be absolute'; exit 1; }
+    mkdir -p -- "$models"
+    echo "Persistent model storage: $models"
+    df -h -- "$models"
+    (cd "$root" && ./setup.sh --setup --family inkling --model UD-Q2_K_XL --models-dir "$models" --port 8083 --no-start)
     [[ -x "$base/$rel" ]] || { echo "Missing expected launcher $base/$rel"; exit 1; }
     touch "$marker"
     echo 'Prepared Inkling on 127.0.0.1:8083. Run bash fami-start.sh --enable'

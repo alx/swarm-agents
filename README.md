@@ -297,7 +297,7 @@ Register a trusted local OpenAI-compatible base URL after verifying the model ID
 
 ### Switch fami-1 to Inkling UD-Q2_K_XL
 
-On fami-1 run bash fami-start.sh --prepare. This checks port 8083, clones PolyStrata into ~/PolyStrata/PolyStrata if missing and runs interactive setup for Inkling UD-Q2_K_XL. Expect model downloads and potential dependency installation. Docker retains port 8080. The retired installation stays untouched.
+On fami-1 run bash fami-start.sh --prepare. This checks port 8083, clones PolyStrata into ~/PolyStrata/PolyStrata if missing and runs interactive setup for Inkling UD-Q2_K_XL. Weights go under ~/Models/PolyStrata by default. Override with an absolute INKLING_MODELS_DIR before preparation. This avoids the small /tmp RAM filesystem on fami. Expect model downloads and potential dependency installation. Docker retains port 8080. The retired installation stays untouched.
 
 Run bash fami-start.sh --enable to start the existing service and enable it after the health and model checks pass. On lamai270 verify key-based SSH login to alx@100.116.97.99, then run bash fami-connect.sh. This forwards local 18082 to fami loopback 8083 using the managed user service. A generic strata alias requires Inkling in the health response. A direct Pi probe must succeed before the fami route is replaced.
 
