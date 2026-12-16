@@ -3869,6 +3869,21 @@ def converge(batch,limit):
         print(item['key'],resolved_item(item)['status'])
 
 
+def output_alerts(rows):
+    from statistics import median
+    def complete(r):
+        return r['responses']>0 and r['responses']==r['measured_replies'] and r['measured_output_tokens'] is not None
+    samples=[r['measured_output_tokens'] for r in rows if complete(r)]
+    typical=median(samples) if len(samples)>=3 else None
+    for r in rows:
+        amount=r['measured_output_tokens']
+        reasons=[]
+        if amount is not None and amount>=40000: reasons.append('high-total')
+        if typical and complete(r) and amount>=2*typical: reasons.append('twice-median')
+        yield dict(job=r['job'],tokens=amount,coverage='complete' if complete(r) else 'partial',
+                   median=typical,alerts=reasons)
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -3932,6 +3947,7 @@ def main(args):
     if cmd=='missions' and len(a)==2 and a[0]=='scans': return scan_history(int(a[1]))
     if cmd=='missions' and len(a) in (2,3) and a[0]=='converge': return converge(int(a[1]),int(a[2]) if len(a)==3 else 1)
     if cmd=='missions' and len(a)==2 and a[0]=='findings': return print(json.dumps([resolved_item(i) for i in batch_claims(int(a[1]))],indent=2))
+    if cmd=='missions' and len(a)==2 and a[0]=='anomalies': return print(json.dumps(list(output_alerts(list(mission_usage(int(a[1]))))),indent=2))
     if cmd=='missions': return missions(a)
     if cmd=='synthesize': return synthesize(a)
     if cmd=='architecture': return architecture(a)

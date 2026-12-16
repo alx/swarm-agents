@@ -523,3 +523,5 @@ Claim type is a deterministic language heuristic. Experiment entries and suggest
 Conflict scans now cover up to twelve citations per report, prioritizing file diversity within a shared budget. `swarm missions scans ID` shows the last scan attempts and backend metadata. Failed retries leave the prior successful scan intact.
 
 `swarm missions converge ID [1|2]` verifies unchecked facts and attempts up to that many total corrections per disputed claim, including previous runs. Insufficient evidence, repeated wording or the round limit stops revision. `swarm missions findings ID` reads the saved results. No project edits. This can make several calls per disputed claim.
+
+`swarm missions anomalies ID` flags measured output of at least 40,000 tokens or twice the median among fully measured jobs when at least three are available. Partial usage is marked separately. These thresholds are diagnostics only. Counters include retries and review calls.

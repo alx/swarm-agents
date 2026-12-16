@@ -483,3 +483,8 @@ with tempfile.TemporaryDirectory() as home:
         assert verify_call.call_args.kwargs['exclude_author']==change['author']
         assert s.claim_result(one)['verdict']=='disputed'
     reject(lambda:s.converge(101,3))
+
+    stats=list(s.output_alerts([dict(job=i,responses=1,measured_replies=1,measured_output_tokens=t)
+                                 for i,t in enumerate([10866,54550,19169,None])]))
+    assert stats[1]['alerts']==['high-total','twice-median']
+    assert stats[-1]['coverage']=='partial'
