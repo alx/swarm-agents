@@ -388,3 +388,7 @@ with tempfile.TemporaryDirectory() as home:
 
     assert any(e['outcome']=='quote-mismatch #12' for e in s.mission_timeline(s.db,101))
     assert 'timeline' in s.executive_summary()
+
+    assert next(s.mission_usage(101))['measured_output_tokens'] is None
+    with s.db: s.db.execute("insert into inference(job,role,output_tokens) values(102,'explorer',31)")
+    assert list(s.mission_usage(101))[1]['measured_output_tokens']==31

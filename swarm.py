@@ -3481,6 +3481,17 @@ def mission_timeline(con,batch=None):
     return [dict(row) for row in rows]
 
 
+def mission_usage(batch):
+    for row in mission_rows(batch):
+        i=row['id']
+        calls,elapsed,responses=db.execute("""select count(duration_ms),sum(duration_ms),count(case when outcome='response' then 1 end)
+            from events where job=? and role in ('explorer','reviewer')""",(i,)).fetchone()
+        measured,tokens=db.execute("""select count(output_tokens),sum(output_tokens) from inference
+            where job=? and role in ('explorer','reviewer')""",(i,)).fetchone()
+        yield dict(job=i,timed_calls=calls,backend_ms=elapsed,responses=responses,
+                   measured_replies=measured,measured_output_tokens=tokens)
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -3530,6 +3541,7 @@ def main(args):
     if cmd=='missions' and len(a)==2 and a[0]=='proposals': return print(json.dumps(list(proposals(int(a[1]))),indent=2))
     if cmd=='missions' and len(a)>=4 and a[0]=='propose': return propose(a[1:])
     if cmd=='missions' and len(a)==2 and a[0]=='timeline': return print(json.dumps(mission_timeline(db,int(a[1])),indent=2))
+    if cmd=='missions' and len(a)==2 and a[0]=='usage': return print(json.dumps(list(mission_usage(int(a[1]))),indent=2))
     if cmd=='missions': return missions(a)
     if cmd=='synthesize': return synthesize(a)
     if cmd=='architecture': return architecture(a)

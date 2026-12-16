@@ -493,3 +493,5 @@ Explorers request numbered source lines immediately when the expanded snapshot f
 `swarm missions proposals ID` previews untrusted action text and its stable key. After review use `swarm missions propose ID KEY FILE ...` with existing nonsecret paths. This queues planning once per proposal at an unchanged HEAD. Inspect the resulting plan before approval. No automatic edits or pushes.
 
 The Priorities tab shows the last 50 mission events in UTC. `swarm missions timeline ID` returns chronological metadata for one batch without prompts or replies. Restart the web service after upgrading.
+
+`swarm missions usage ID` aggregates timed explorer and peer reviewer calls including retries. Times are cumulative backend milliseconds, not wall time. Enable `swarm timing on` before future local runs for measured output tokens. Missing usage remains null. Batch-level synthesis and conflict scans are separate.
