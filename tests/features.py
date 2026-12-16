@@ -413,3 +413,15 @@ with tempfile.TemporaryDirectory() as home:
     assert [r['priority'] for r in s.research_backlog(101)]==[2,3]
     with patch.object(s,'conflicts_for',return_value=[dict(left='102.0',right='101.0')]):
         assert s.research_backlog(101)[0]['stage']=='investigate'
+
+    import io, contextlib
+    with contextlib.redirect_stdout(io.StringIO()) as output:
+        s.main(['manager','backlog','101'])
+    assert json.loads(output.getvalue())==s.research_backlog(101)
+    with s.db: s.db.execute('update peer_checks set body=? where job=102',(json.dumps(dict(verdict='insufficient')),))
+    with patch.object(s,'lock'),patch.object(s,'ask',return_value='```json\\n{"verdict":"supported","reason":"ok","citations":["a.py"]}\\n```'.replace('\\n','\n')) as peer:
+        s.main(['missions','recheck','101'])
+        s.main(['missions','recheck','101'])
+        assert peer.call_count==1 and 'real line' in peer.call_args.args[0]
+    assert s.peer_result(s.mission_rows(101)[1])['scope']=='pinned-context'
+    assert s.review_json('```json\n[]\n```')==[]
