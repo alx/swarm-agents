@@ -527,3 +527,5 @@ Conflict scans now cover up to twelve citations per report, prioritizing file di
 `swarm missions anomalies ID` flags measured output of at least 40,000 tokens or twice the median among fully measured jobs when at least three are available. Partial usage is marked separately. These thresholds are diagnostics only. Counters include retries and review calls.
 
 The Priorities tab summarizes the ten latest batches without showing source text or reviewer commentary. Corrected claims count once under the latest verdict. Restart the web service after updating.
+
+`swarm missions spec BATCH KEY "change" "acceptance test" FILE ...` uses a current supported key from `findings`, including a verified revision. Select files already pinned by that mission. The preview binds the request, test, source quote, scope and base to a token. Review it before queuing. Verify factual relevance manually. `swarm missions specs BATCH` lists previews.

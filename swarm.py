@@ -3906,6 +3906,41 @@ def quality_panel(con,batches):
         yield dict(batch=batch,**counts)
 
 
+db.execute("""create table if not exists research_specs(
+    token text primary key,batch integer,body text,job integer unique)""")
+
+
+def make_spec(batch,key,change,acceptance,paths):
+    found=next((v for v in map(resolved_item,batch_claims(batch)) if v['current']['key']==key),None)
+    check(found and found['status']=='supported','Select a supported current factual key')
+    claim=found['current']
+    row=mission_job(claim['job'])
+    files=pinned_files(row)
+    check(paths and len(paths)==len(set(paths)) and all(p in files for p in paths),'Use distinct pinned paths')
+    check(all(0<len(t.strip())<=1000 for t in (change,acceptance)),'Provide change and acceptance test')
+    review=found['review']
+    check(review['quote'].strip() and review['quote'] in files.get(review['path'],''),'Invalid source')
+    spec=dict(batch=batch,key=key,mission=row['id'],base=row['base'],change=change,acceptance=acceptance,
+              paths=paths,claim=claim['text'],evidence=dict(path=review['path'],quote=review['quote']),
+              reviewer=review['backend'])
+    raw=json.dumps(spec,sort_keys=True,ensure_ascii=False)
+    safe(raw)
+    return hashlib.sha256(raw.encode()).hexdigest()[:20],raw
+
+
+def preview_spec(args):
+    lock()
+    batch=int(args[0])
+    token,raw=make_spec(batch,*args[1:4],args[4:])
+    with db: db.execute('insert or ignore into research_specs(token,batch,body) values(?,?,?)',(token,batch,raw))
+    print(json.dumps(dict(token=token,spec=json.loads(raw)),indent=2))
+
+
+def list_specs(batch):
+    for token,body,job in db.execute('select token,body,job from research_specs where batch=?',(batch,)):
+        print(json.dumps(dict(token=token,spec=json.loads(body),job=job)))
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -3970,6 +4005,8 @@ def main(args):
     if cmd=='missions' and len(a) in (2,3) and a[0]=='converge': return converge(int(a[1]),int(a[2]) if len(a)==3 else 1)
     if cmd=='missions' and len(a)==2 and a[0]=='findings': return print(json.dumps([resolved_item(i) for i in batch_claims(int(a[1]))],indent=2))
     if cmd=='missions' and len(a)==2 and a[0]=='anomalies': return print(json.dumps(list(output_alerts(list(mission_usage(int(a[1]))))),indent=2))
+    if cmd=='missions' and len(a)>=6 and a[0]=='spec': return preview_spec(a[1:])
+    if cmd=='missions' and len(a)==2 and a[0]=='specs': return list_specs(int(a[1]))
     if cmd=='missions': return missions(a)
     if cmd=='synthesize': return synthesize(a)
     if cmd=='architecture': return architecture(a)
