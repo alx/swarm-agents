@@ -362,3 +362,10 @@ with tempfile.TemporaryDirectory() as home:
         assert review.call_count==1
 
     assert s.referenced_paths(dict(report,uncertainties=['Missing site.js and auth.json']),['js/site.js','auth.json','other.js'],{})==['js/site.js']
+
+    with s.db: s.db.execute('update jobs set result=? where id=101',(json.dumps(report),))
+    with patch.object(s,'lock'),patch.object(s,'ask',return_value='[{"left":"101.0","right":"101.0","reason":"x"}]'):
+        reject(lambda:s.detect_conflicts(101))
+    with patch.object(s,'lock'),patch.object(s,'ask',return_value='[]'):
+        s.detect_conflicts(101)
+        assert s.conflicts_for(s.mission_rows(101))==[]
