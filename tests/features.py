@@ -448,3 +448,7 @@ with tempfile.TemporaryDirectory() as home:
     try: s.fit_review('',mixed,8192)
     except s.BackendError: pass
     else: raise AssertionError('truncated evidence')
+
+    fixture_claim=dict(id=500,result=json.dumps(dict(report,summary='V1.2 works. F-W is moderate; confidence is possible.')))
+    assert len(list(s.claim_rows(fixture_claim)))==4
+    assert len({c['key'] for c in s.batch_claims(101)})==6

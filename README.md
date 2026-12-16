@@ -511,3 +511,5 @@ The Priorities tab shows the last 50 mission events in UTC. `swarm missions time
 Expanded reviews size their source text after backend selection. Local calls reserve 2,560 tokens using a conservative byte estimate and retain the existing 48 KB prompt ceiling. Cloud routes without live window metadata use a 32K estimate. Each fallback gets a fresh budget.
 
 `swarm missions sources JOB` inventories pinned evidence with byte counts and hashes. Claim checks request complete snapshots. A route that cannot fit all files is skipped. Individual report rechecks still allow clearly marked excerpts. No working tree or new file is read.
+
+`swarm missions claims ID` enumerates verbatim sentence and clause candidates from each summary and experiment. Keys include the job and report digest. Segmentation is deterministic and may keep compound statements together. No model call is made.

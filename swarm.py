@@ -3687,6 +3687,23 @@ def mission_inventory(row):
             for p,t in pinned_files(row).items()]
 
 
+def claim_rows(row):
+    result=json.loads(row['result'])
+    seq=0
+    for field,text in [('summary',result['summary'])]+[('experiment',t) for t in result['experiments']]:
+        for clause in re.split(r'(?<=[.!?;])\s+|\n+|,\s+(?=but |whereas )',text):
+            if not clause.strip(): continue
+            seq+=1
+            yield dict(job=row['id'],key=f"{row['id']}.{report_digest(row)[:10]}.{seq}",
+                       field=field,text=clause.strip())
+
+
+def batch_claims(batch):
+    for row in mission_rows(batch):
+        check(row['state']=='report','Complete all reports')
+        yield from claim_rows(row)
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -3744,6 +3761,7 @@ def main(args):
     if cmd=='missions' and len(a)==2 and a[0]=='changes': return print(json.dumps(list(mission_changes(int(a[1]))),indent=2))
     if cmd=='missions' and len(a)==2 and a[0]=='recheck': return check_batch(int(a[1]),True)
     if cmd=='missions' and len(a)==2 and a[0]=='sources': return print(json.dumps(mission_inventory(mission_job(int(a[1]))),indent=2))
+    if cmd=='missions' and len(a)==2 and a[0]=='claims': return print(json.dumps(list(batch_claims(int(a[1]))),indent=2))
     if cmd=='missions': return missions(a)
     if cmd=='synthesize': return synthesize(a)
     if cmd=='architecture': return architecture(a)
