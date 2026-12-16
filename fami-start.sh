@@ -37,7 +37,7 @@ if [[ "$action" == --prepare ]]; then
         git clone --depth 1 https://github.com/simplexai-labs/PolyStrata.git "$root"
     fi
     [[ -x "$root/setup.sh" ]] || { echo "Missing $root/setup.sh"; exit 1; }
-    models="${INKLING_MODELS_DIR:-$HOME/Models/PolyStrata}"
+    models="${INKLING_MODELS_DIR:-$HOME/Documents/models}"
     [[ "$models" == /* ]] || { echo 'INKLING_MODELS_DIR must be absolute'; exit 1; }
     mkdir -p -- "$models"
     echo "Persistent model storage: $models"

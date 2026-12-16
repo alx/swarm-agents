@@ -188,4 +188,4 @@ chmod +x terminal/run-inkling-ud-q2_k_xl.sh
     for custom in (None,base/'model storage'):
         if custom: env['INKLING_MODELS_DIR']=str(custom)
         subprocess.run(['bash',str(root/'fami-start.sh'),'--prepare'],env=env,check=True)
-        assert (base/'selected-path').read_text().strip()==str(custom or base/'Models/PolyStrata')
+        assert (base/'selected-path').read_text().strip()==str(custom or base/'Documents/models')
