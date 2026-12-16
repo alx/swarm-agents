@@ -3627,6 +3627,8 @@ def research_backlog(batch):
 
 def review_context(row,budget=24000):
     files=json.loads(row['context'])['files']
+    if sum(len(t.encode()) for t in files.values())<=budget:
+        return {p:dict(partial=False,text=t) for p,t in files.items()}
     cap=budget//max(1,len(files))
     parts={}
     for path,text in files.items():
@@ -3647,6 +3649,11 @@ def review_json(raw):
 
 def fit_review(prompt,row,window):
     limit=min(window-2560,47999)
+    if isinstance(row,dict) and row.get('complete'):
+        body=prompt+json.dumps(pinned_files(row),ensure_ascii=False)
+        require_backend(len(body.encode())<=limit,'Full snapshot exceeds review budget')
+        safe(body)
+        return body
     cap=limit-len(prompt.encode())
     while cap>0:
         data=review_context(row,cap)
@@ -3657,6 +3664,27 @@ def fit_review(prompt,row,window):
             return body
         cap-=max(128,excess)
     raise BackendError('Review context does not fit')
+
+
+def mission_job(job):
+    row=db.execute("""select j.* from missions m join jobs j on j.id=m.job
+                      where m.job=? and j.state='report'""",(job,)).fetchone()
+    check(row,'Expected completed mission')
+    return row
+
+
+def pinned_files(row):
+    files=json.loads(row['context'])['files']
+    check(files,'Missing pinned files')
+    for path,text in files.items():
+        check(allowed_path(path) and isinstance(text,str),'Invalid pinned source')
+        safe(text)
+    return files
+
+
+def mission_inventory(row):
+    return [dict(path=p,bytes=len(t.encode()),sha256=hashlib.sha256(t.encode()).hexdigest())
+            for p,t in pinned_files(row).items()]
 
 
 def main(args):
@@ -3715,6 +3743,7 @@ def main(args):
     if cmd=='missions' and a==['repeats']: return list_repeats()
     if cmd=='missions' and len(a)==2 and a[0]=='changes': return print(json.dumps(list(mission_changes(int(a[1]))),indent=2))
     if cmd=='missions' and len(a)==2 and a[0]=='recheck': return check_batch(int(a[1]),True)
+    if cmd=='missions' and len(a)==2 and a[0]=='sources': return print(json.dumps(mission_inventory(mission_job(int(a[1]))),indent=2))
     if cmd=='missions': return missions(a)
     if cmd=='synthesize': return synthesize(a)
     if cmd=='architecture': return architecture(a)
