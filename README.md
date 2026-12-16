@@ -389,3 +389,9 @@ Enable for local routes supporting Pi JSON mode. First text measures wall time f
 `sentinel [MINUTES|off]`
 
 On idle swarm run invocations, test one rotating local role after the selected interval. Requires periodic runs for unattended operation. Off by default. Scores are synthetic fixtures and never trigger a model change.
+
+### identity
+
+`identity [create ROLE NAME "style" | use ROLE NAME | reset ROLE]`
+
+Named identities persist across CLI invocations and layer on top of existing specialist guidelines. One active personality per role. No identity gets tool access or extra permissions.
