@@ -267,3 +267,9 @@ with tempfile.TemporaryDirectory() as home:
     assert 'omitted' in s.db.execute('select body from messages').fetchone()[0]
     s.active_job=None
 
+
+    with patch.object(s,'backend',return_value='{"idea":"count","experiment":"sample"}'):
+        assert s.workshop_round(route,'Question')['experiment']=='sample'
+    with patch.object(s,'backend',return_value='{}'):
+        reject(lambda:s.workshop_round(route,'Question'))
+
