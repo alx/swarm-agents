@@ -2189,7 +2189,7 @@ def nodes(args):
 
 def service(args):
     commands={'heartbeat':'%h/.local/share/lamai-swarm/swarm nodes watch',
-              'inkling':'/usr/bin/ssh -NT -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=20 -o ServerAliveCountMax=3 -L 127.0.0.1:18082:127.0.0.1:8080 alx@100.116.97.99'}
+              'inkling':'/usr/bin/ssh -NT -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=20 -o ServerAliveCountMax=3 -L 127.0.0.1:18082:127.0.0.1:8083 alx@100.116.97.99'}
     check(len(args)==2 and args[0] in commands and args[1] in ('enable','disable','status'),'Expected heartbeat or inkling and enable, disable or status')
     name,action=args
     unit='lamai-'+('inkling-tunnel' if name=='inkling' else 'swarm-heartbeat')+'.service'
