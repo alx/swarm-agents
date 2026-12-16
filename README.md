@@ -479,3 +479,5 @@ After all reports finish, use `swarm synthesize 4`. Avoid starting the launcher 
 ## Research reliability
 
 Explorers request numbered source lines immediately when the expanded snapshot fits. Large inputs retain the strict quote format.
+
+`swarm missions validation ID` counts explorer replies and recorded rejection reasons per model. Missing historical validation events do not prove success.

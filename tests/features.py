@@ -349,3 +349,7 @@ with tempfile.TemporaryDirectory() as home:
         assert s.mission_rows(101)[0]['result']=='old'
 
     assert '1.3' in calls.call_args_list[0].args[0]
+
+    s.record('explorer','response','A',job=102)
+    s.record('research-validation','quote-mismatch #12','A',job=102)
+    assert s.validation_counts(101)['A']['reasons']=={'quote-mismatch':1}

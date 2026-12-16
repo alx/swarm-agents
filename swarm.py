@@ -3287,6 +3287,21 @@ def priorities(args):
     print(json.dumps(executive_summary(),indent=2))
 
 
+def validation_counts(batch):
+    mission_rows(batch)
+    counts={}
+    for backend,role,outcome in db.execute("""select backend,role,outcome from events join missions using(job)
+            where batch=? and (role='research-validation' or (role='explorer' and outcome='response'))""",(batch,)):
+        item=counts.setdefault(backend,dict(responses=0,rejected=0,reasons={}))
+        if role=='explorer':
+            item['responses']+=1
+        else:
+            item['rejected']+=1
+            label=outcome.split(' #')[0]
+            item['reasons'][label]=item['reasons'].get(label,0)+1
+    return counts
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -3328,6 +3343,7 @@ def main(args):
     if cmd=='identity': return identity(a)
     if cmd=='transcripts': return transcripts(a)
     if cmd=='brainstorm': return brainstorm(a)
+    if len(a)==2 and cmd=='missions' and a[0]=='validation': return print(json.dumps(validation_counts(int(a[1])),indent=2))
     if cmd=='missions': return missions(a)
     if cmd=='synthesize': return synthesize(a)
     if cmd=='architecture': return architecture(a)
