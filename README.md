@@ -519,3 +519,5 @@ Expanded reviews size their source text after backend selection. Local calls res
 Claim type is a deterministic language heuristic. Experiment entries and suggestion phrases are proposals. Uncertain statements are hypotheses. Only factual candidates are sent to the verifier. Inspect classifications before use.
 
 `swarm missions correct ID` asks the explorer to rewrite disputed claims individually. Each replacement must cite a pinned excerpt. The original remains intact. Replacements await separate review. Calls are cached and can resume.
+
+Conflict scans now cover up to twelve citations per report, prioritizing file diversity within a shared budget. `swarm missions scans ID` shows the last scan attempts and backend metadata. Failed retries leave the prior successful scan intact.
