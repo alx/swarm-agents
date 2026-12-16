@@ -513,3 +513,5 @@ Expanded reviews size their source text after backend selection. Local calls res
 `swarm missions sources JOB` inventories pinned evidence with byte counts and hashes. Claim checks request complete snapshots. A route that cannot fit all files is skipped. Individual report rechecks still allow clearly marked excerpts. No working tree or new file is read.
 
 `swarm missions claims ID` enumerates verbatim sentence and clause candidates from each summary and experiment. Keys include the job and report digest. Segmentation is deterministic and may keep compound statements together. No model call is made.
+
+`swarm missions verify-claims ID` checks up to six claims per reviewer call, excluding the originating explorer model. It caches valid groups and resumes on rerun. Verdicts are model opinions. Supported and disputed claims require exact pinned quotations. Inspect results with `swarm missions claims ID`. Large input may require a smaller follow-up mission.
