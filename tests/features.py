@@ -289,3 +289,10 @@ with tempfile.TemporaryDirectory() as home:
     assert s.imports_for('lib/a.py','from . import b',{'lib/b.py'})==['lib/b.py']
     assert s.imports_for('web/a.ts','import x from "./b"',{'web/b.ts'})==['web/b.ts']
 
+
+    with patch.object(s,'source_text_blob',return_value='Industrial flow') as blob:
+        assert s.refresh_index(home,'1',{'a.py':'aaa'})['changed']==1
+        assert s.refresh_index(home,'2',{'a.py':'aaa'})['reused']==1
+        assert s.refresh_index(home,'3',{})['deleted']==1
+        blob.assert_called_once()
+
