@@ -385,3 +385,6 @@ with tempfile.TemporaryDirectory() as home:
         s.propose(['101',key,'a.py'])
         reject(lambda:s.propose(['101',key,'a.py']))
         assert s.db.execute('select state from jobs where id=?',(next(s.proposals(101))['queued_job'],)).fetchone()[0]=='queued'
+
+    assert any(e['outcome']=='quote-mismatch #12' for e in s.mission_timeline(s.db,101))
+    assert 'timeline' in s.executive_summary()

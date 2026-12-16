@@ -491,3 +491,5 @@ Explorers request numbered source lines immediately when the expanded snapshot f
 `swarm missions confidence ID` gives one point each for verified quotes, multiple files, peer support and a completed conflict scan without a flag. Disputes or conflicts force zero. This measures review coverage, not probability. Research checks use the explorer as author even with independent code review enabled.
 
 `swarm missions proposals ID` previews untrusted action text and its stable key. After review use `swarm missions propose ID KEY FILE ...` with existing nonsecret paths. This queues planning once per proposal at an unchanged HEAD. Inspect the resulting plan before approval. No automatic edits or pushes.
+
+The Priorities tab shows the last 50 mission events in UTC. `swarm missions timeline ID` returns chronological metadata for one batch without prompts or replies. Restart the web service after upgrading.

@@ -1773,6 +1773,7 @@ WEB_HTML=WEB_STYLE+"""<header><h1>Swarm <b>/</b> Operations</h1><small id="clock
 <section hidden id="executive"><h2>Priorities</h2><div class="row" id="totals"></div><h3>Recommended actions</h3><div id="actions"></div>
 <h3>Eligible work by score</h3><div class="scroll" id="ranking"></div>
 <h3>Research batches</h3><div id="batches"></div>
+<h3>Mission timeline (UTC)</h3><div class="scroll" id="timeline"></div>
 <h3>Latest measured inference</h3><div class="scroll" id="timings"></div></section>
 <section hidden id="diagnostics"><h2>Shareable diagnostic summary</h2><p>Review before sharing. Excludes task text, project names, credentials, endpoint names and source files.</p>
 <button id="copy">Copy diagnostics</button><pre id="report"></pre></section>
@@ -1873,6 +1874,7 @@ async function refresh(){
     el('actions').replaceChildren();
     for(const action of overview.actions)add(el('actions'),'p',action);
     table('ranking',overview.ranking,['id','project','state','score']);
+    table('timeline',overview.timeline,['batch','at','job','role','backend','outcome','duration_ms']);
     table('batches',overview.batches,['batch','total','reports','synthesized']);
     table('timings',overview.timings,['role','backend','first_ms','elapsed_ms','output_tokens']);
   }
@@ -3269,6 +3271,7 @@ def executive_summary():
                    case when s.batch is null then 'no' else 'yes' end synthesized
                    from missions m join jobs j on j.id=m.job left join syntheses s on s.batch=m.batch
                    group by m.batch order by m.batch desc limit 10""")]
+        timeline=mission_timeline(con)
         timings=[dict(r) for r in con.execute("select * from inference order by rowid desc limit 10")]
         counts=dict(con.execute("select state,count(*) from jobs group by state"))
     actions=[]
@@ -3282,7 +3285,7 @@ def executive_summary():
     if ranking:
         actions.append(f"Highest eligible score belongs to #{ranking[0]['id']}.")
     return dict(counts=counts,actions=actions or ['No pending recommendations.'],
-                ranking=ranking,batches=batches,timings=timings)
+                ranking=ranking,batches=batches,timings=timings,timeline=timeline)
 
 
 def priorities(args):
@@ -3468,6 +3471,16 @@ def propose(args):
     print(job,'queued for planning')
 
 
+def mission_timeline(con,batch=None):
+    query="""select m.batch,e.at,e.job,e.role,e.backend,e.outcome,e.duration_ms
+             from events e join missions m on m.job=e.job """
+    if batch is None:
+        rows=con.execute(query+'order by e.id desc limit 50')
+    else:
+        rows=con.execute(query+'where m.batch=? order by e.id',(batch,))
+    return [dict(row) for row in rows]
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -3516,6 +3529,7 @@ def main(args):
     if cmd=='missions' and len(a)==2 and a[0]=='confidence': return print(json.dumps(list(confidence(mission_rows(int(a[1])))),indent=2))
     if cmd=='missions' and len(a)==2 and a[0]=='proposals': return print(json.dumps(list(proposals(int(a[1]))),indent=2))
     if cmd=='missions' and len(a)>=4 and a[0]=='propose': return propose(a[1:])
+    if cmd=='missions' and len(a)==2 and a[0]=='timeline': return print(json.dumps(mission_timeline(db,int(a[1])),indent=2))
     if cmd=='missions': return missions(a)
     if cmd=='synthesize': return synthesize(a)
     if cmd=='architecture': return architecture(a)
