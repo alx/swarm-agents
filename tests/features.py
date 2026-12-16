@@ -258,3 +258,12 @@ with tempfile.TemporaryDirectory() as home:
         assert 'Scout' in s.specialize('explorer','question')
         s.identity(['reset','explorer'])
 
+
+    s.active_job=1
+    s.transcript('planner','demo','invisible')
+    assert not s.db.execute('select * from messages').fetchall()
+    (s.D/'transcripts').touch()
+    s.transcript('planner','demo','api_key=example')
+    assert 'omitted' in s.db.execute('select body from messages').fetchone()[0]
+    s.active_job=None
+

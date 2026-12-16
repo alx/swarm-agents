@@ -343,6 +343,7 @@ def ask(prompt, role='developer'):
             print(role, describe(spec), 'unavailable:', reason(exc),
                   f'({time.monotonic()-started:.2f}s)', file=sys.stderr)
             continue
+        transcript(role,describe(spec),answer)
         record(role, 'response', describe(spec), started)
         print(role, describe(spec), 'selected', file=sys.stderr)
         return answer
@@ -1446,6 +1447,12 @@ def web_app(token):
             return jsonify(con.execute('select d.prerequisite,d.job,p.state,j.state from dependencies d '
                 'join jobs p on p.id=d.prerequisite join jobs j on j.id=d.job order by d.job desc limit 100').fetchall())
 
+    @app.get('/conversation/<int:i>')
+    def messages(i):
+        with contextlib.closing(sqlite3.connect(D/'queue.sqlite')) as con:
+            con.row_factory=sqlite3.Row
+            return jsonify([dict(r) for r in con.execute('select at,role,backend,body from messages where job=? order by rowid desc limit 25',(i,))][::-1])
+
     @app.get('/daily')
     def daily():
         return jsonify(manager_summary())
@@ -1654,7 +1661,7 @@ LOGIN_HTML=WEB_STYLE+"""<h1>Swarm / Sign in</h1><form method="post"><label>Local
 <input name="token" type="password" required autofocus><p><button>Sign in</button></p></form>"""
 WEB_HTML=WEB_STYLE+"""<header><h1>Swarm <b>/</b> Operations</h1><small id="clock">Connecting…</small>
 <form action="/logout" method="post"><input type="hidden" name="csrf" value="{{csrf}}"><button>Sign out</button></form></header>
-<nav>{% for key,name in [('overview','Overview'),('process','Processes'),('jobs','Jobs'),('new','New task'),('deploy', 'Deployments'),('live', 'Backends'),('routing', 'Routing'),('automation', 'Automation'),('stats', 'Performance'),('compare', 'Compare'),('daily', 'Daily briefing'),('graph', 'Dependencies'),('diagnostics','Diagnostics')] %}<a href="#{{key}}">{{name}}</a>{% endfor %}</nav>
+<nav>{% for key,name in [('overview','Overview'),('process','Processes'),('jobs','Jobs'),('new','New task'),('deploy', 'Deployments'),('live', 'Backends'),('routing', 'Routing'),('automation', 'Automation'),('stats', 'Performance'),('compare', 'Compare'),('daily', 'Daily briefing'),('graph', 'Dependencies'),('conversation', 'Conversations'),('diagnostics','Diagnostics')] %}<a href="#{{key}}">{{name}}</a>{% endfor %}</nav>
 <div id="warning"></div>
 <section id="overview"><div id="cards" class="row"></div><h2>Queue</h2><div id="counts" class="row"></div><h2>Services</h2><pre id="services"></pre></section>
 <section hidden id="process"><h2>Active worker and child processes</h2><div id="slots"></div><pre id="active"></pre><h2>Deferred jobs</h2><div class="scroll" id="wait"></div><h2>Recent activity · UTC</h2><div class="scroll" id="events"></div></section>
@@ -1698,6 +1705,7 @@ WEB_HTML=WEB_STYLE+"""<header><h1>Swarm <b>/</b> Operations</h1><small id="clock
 <button>Queue comparison</button></form></section>
 <section hidden id="daily"><h2>Daily briefing</h2><pre id="daily-report"></pre></section>
 <section hidden id="graph"><h2>Dependencies</h2><p>Prerequisites flow from left to right. Latest 100 links.</p><div id="network" class="scroll"></div><div id="edgeList"></div></section>
+<section hidden id="conversation"><h2>Conversations</h2><p>Enable with swarm transcripts on. Completed replies update every five seconds.</p><label>Job ID<input type="number" min="1" id="conversationId"></label><div id="chat"></div></section>
 <section hidden id="diagnostics"><h2>Shareable diagnostic summary</h2><p>Review before sharing. Excludes task text, project names, credentials, endpoint names and source files.</p>
 <button id="copy">Copy diagnostics</button><pre id="report"></pre></section>
 <script src="/app.js"></script>"""
@@ -1785,6 +1793,12 @@ async function refresh(){
 
   if(!el('daily').hidden) el('daily-report').textContent=JSON.stringify(await get('/daily'),null,2);
   if(!el('graph').hidden) drawGraph(await get('/graph'));
+  const chatId=el('conversationId').value;
+  if(!el('conversation').hidden && /^[0-9]+$/.test(chatId)){
+    const rows=await get('/conversation/'+chatId);
+    el('chat').replaceChildren();
+    for(const row of rows){const a=add(el('chat'),'article','');add(a,'strong',[row.at,row.role,row.backend].join(' · '));add(a,'pre',row.body)}
+  }
   el('report').textContent=JSON.stringify(i,null,2);
  }catch(e){el('warning').textContent='Dashboard disconnected. Retrying…'}
  finally{setTimeout(refresh,5000)}
@@ -2388,6 +2402,7 @@ def opinion(spec,prompt):
     v=json.loads(backend(spec,prompt,'reviewer'))
     check(isinstance(v,dict) and v.get('vote') in ('accept','revise') and
           isinstance(v.get('reason'),str) and 1<=len(v['reason'].strip())<=1000,'Invalid council response')
+    transcript('council',describe(spec),v['reason'])
     return dict(model=describe(spec),vote=v['vote'],reason=v['reason'])
 
 
@@ -2423,6 +2438,8 @@ def council(args):
     specs=routes('reviewer')
     if (D/'independent-review').exists() and row['state']=='review':
         specs=independent_choices(job,specs)
+    global active_job
+    active_job=job
     report=deliberate(specs,payload)
     raw=json.dumps(report,indent=2)
     with db: db.execute('insert or replace into councils values(?,?)',(job,raw))
@@ -2705,6 +2722,30 @@ def identity(args):
     for row in db.execute('select * from identities order by role,name'): print(json.dumps(dict(row)))
 
 
+db.execute('create table if not exists messages(at text default current_timestamp,job integer,role text,backend text,body text)')
+
+
+def transcript(role,backend,body):
+    if active_job is None or not (D/'transcripts').exists(): return
+    try: safe(body)
+    except ValueError: body='[reply omitted by context filter]'
+    with db:
+        db.execute('insert into messages(job,role,backend,body) values(?,?,?,?)',(active_job,role,backend,body[:8000]))
+        db.execute('delete from messages where rowid <= (select rowid from messages order by rowid desc limit 1 offset 500)')
+
+
+def transcripts(args):
+    p=D/'transcripts'
+    check(args in ([],['on'],['off'],['clear']),'transcripts on|off|clear')
+    if args:
+        lock()
+        if args==['on']: p.touch()
+        elif args==['off']: p.unlink(missing_ok=True)
+        else:
+            with db: db.execute('delete from messages')
+    print('Recording',p.exists())
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -2744,6 +2785,7 @@ def main(args):
     if cmd=='timing': return timing(a)
     if cmd=='sentinel': return sentinel(a)
     if cmd=='identity': return identity(a)
+    if cmd=='transcripts': return transcripts(a)
     if cmd=='health': return health()
     if cmd=='adaptive': return adaptive(a)
     if cmd=='cloud': return cloud_command(a)
@@ -2888,6 +2930,7 @@ def main(args):
     print('timing [on|off]')
     print('sentinel [MINUTES|off]')
     print('identity [create ROLE NAME "style" | use ROLE NAME | reset ROLE]')
+    print('transcripts [on|off|clear]')
     print('automation status|pause|resume')
     print('web enable|allow REPO|status|token|disable')
     print('learn ID accept|reject "practice"')
