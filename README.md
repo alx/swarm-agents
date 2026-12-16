@@ -346,3 +346,9 @@ Use swarm depends 7 3 4 to wait for both prerequisites. Research reports automat
 `council ID [show]`
 
 The first two distinct local reviewer models vote and, on disagreement, each receives the other critique for one additional round. The stored result is advisory, never an approval or a QA pass. Re-run after edits to refresh the saved report.
+
+### knowledge
+
+`knowledge "query" [REPO ...]`
+
+Search up to 2,000 notes and 500 report summaries, ranked by distinct matching terms. Returns at most ten local excerpts. No source context is copied to another project or provider automatically.

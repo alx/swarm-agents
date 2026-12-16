@@ -195,3 +195,10 @@ with tempfile.TemporaryDirectory() as home:
         assert mocked.call_count==4
     reject(lambda:s.deliberate([dict(model='x'),dict(model='y',cloud=True)],'task'))
 
+
+    with s.db:
+        s.db.execute('insert into notes(repo,note) values(?,?)',('project-a','Test Hugo charts'))
+        s.db.execute('insert into notes(repo,note) values(?,?)',('project-b','Check charts'))
+    assert s.retrieve('Hugo charts',set())[0]['score']==2
+    assert len(s.retrieve('charts',{'project-b'}))==1
+
