@@ -1440,6 +1440,12 @@ def web_app(token):
             abort(409,'Change refused or worker busy. Refresh and retry.')
         return redirect('/#'+tab,303)
 
+    @app.get('/graph')
+    def dependency_graph():
+        with contextlib.closing(sqlite3.connect(D/'queue.sqlite')) as con:
+            return jsonify(con.execute('select d.prerequisite,d.job,p.state,j.state from dependencies d '
+                'join jobs p on p.id=d.prerequisite join jobs j on j.id=d.job order by d.job desc limit 100').fetchall())
+
     @app.get('/daily')
     def daily():
         return jsonify(manager_summary())
@@ -1648,7 +1654,7 @@ LOGIN_HTML=WEB_STYLE+"""<h1>Swarm / Sign in</h1><form method="post"><label>Local
 <input name="token" type="password" required autofocus><p><button>Sign in</button></p></form>"""
 WEB_HTML=WEB_STYLE+"""<header><h1>Swarm <b>/</b> Operations</h1><small id="clock">Connecting…</small>
 <form action="/logout" method="post"><input type="hidden" name="csrf" value="{{csrf}}"><button>Sign out</button></form></header>
-<nav>{% for key,name in [('overview','Overview'),('process','Processes'),('jobs','Jobs'),('new','New task'),('deploy', 'Deployments'),('live', 'Backends'),('routing', 'Routing'),('automation', 'Automation'),('stats', 'Performance'),('compare', 'Compare'),('daily', 'Daily briefing'),('diagnostics','Diagnostics')] %}<a href="#{{key}}">{{name}}</a>{% endfor %}</nav>
+<nav>{% for key,name in [('overview','Overview'),('process','Processes'),('jobs','Jobs'),('new','New task'),('deploy', 'Deployments'),('live', 'Backends'),('routing', 'Routing'),('automation', 'Automation'),('stats', 'Performance'),('compare', 'Compare'),('daily', 'Daily briefing'),('graph', 'Dependencies'),('diagnostics','Diagnostics')] %}<a href="#{{key}}">{{name}}</a>{% endfor %}</nav>
 <div id="warning"></div>
 <section id="overview"><div id="cards" class="row"></div><h2>Queue</h2><div id="counts" class="row"></div><h2>Services</h2><pre id="services"></pre></section>
 <section hidden id="process"><h2>Active worker and child processes</h2><div id="slots"></div><pre id="active"></pre><h2>Deferred jobs</h2><div class="scroll" id="wait"></div><h2>Recent activity · UTC</h2><div class="scroll" id="events"></div></section>
@@ -1691,6 +1697,7 @@ WEB_HTML=WEB_STYLE+"""<header><h1>Swarm <b>/</b> Operations</h1><small id="clock
 <textarea name="question" required maxlength="2000" placeholder="How do these projects handle chart rendering?"></textarea>
 <button>Queue comparison</button></form></section>
 <section hidden id="daily"><h2>Daily briefing</h2><pre id="daily-report"></pre></section>
+<section hidden id="graph"><h2>Dependencies</h2><p>Prerequisites flow from left to right. Latest 100 links.</p><div id="network" class="scroll"></div><div id="edgeList"></div></section>
 <section hidden id="diagnostics"><h2>Shareable diagnostic summary</h2><p>Review before sharing. Excludes task text, project names, credentials, endpoint names and source files.</p>
 <button id="copy">Copy diagnostics</button><pre id="report"></pre></section>
 <script src="/app.js"></script>"""
@@ -1729,6 +1736,32 @@ function table(id,rows,keys){
   }
  }
 }
+function drawGraph(edges){
+ const box=el('network');box.replaceChildren();
+ const states=new Map(),layers=new Map(),next=new Map(),pos=new Map();
+ for(const [a,b,x,y] of edges){states.set(a,x);states.set(b,y)}
+ for(let i=0;i<states.size;i++)for(const [a,b] of edges)layers.set(b,Math.max(layers.get(b)||0,1+(layers.get(a)||0)));
+ for(const id of states.keys()){
+   let col=layers.get(id)||0,row=next.get(col)||0;next.set(col,row+1);pos.set(id,[col*234+4,row*60+4]);
+ }
+ table('edgeList',edges.map(([from,to,state])=>({from,to,state})),['from','to','state']);
+ if(!edges.length)return;
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+ function shape(tag,attrs){const n=document.createElementNS(svg.namespaceURI,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);svg.append(n);return n}
+ svg.setAttribute('width',(1+Math.max(...next.keys()))*234);svg.setAttribute('height',Math.max(...next.values())*60);
+ for(const [a,b] of edges){
+   const [x,y]=pos.get(a),[u,v]=pos.get(b);
+   shape('path',{d:'M'+(x+192)+' '+(y+20)+' L'+u+' '+(v+20),stroke:'#8fb6cd'});
+ }
+ for(const [id,[x,y]] of pos){
+   shape('rect',{x,y,width:192,height:40,rx:7,fill:['completed','report'].includes(states.get(id))?'#12685b':'#304554'});
+   const n=shape('text',{x:x+8,y:y+25,fill:'white','font-size':13,tabindex:0,role:'link'});
+   n.textContent='#'+id+' '+states.get(id);
+   n.onclick=async()=>{const d=await get('/job/'+id);el('decide').hidden=true;el('detail').textContent=JSON.stringify(d,null,2);location.hash='jobs'};
+   n.onkeydown=e=>{if(e.key==='Enter')n.onclick()};
+ }
+ box.append(svg);
+}
 async function refresh(){
  try{
   const {nodes,deployments,info:i,current:c,jobs,delays,events}=await get('/status');
@@ -1751,6 +1784,7 @@ async function refresh(){
   if(!el('stats').hidden) table('perf',await get('/performance'),['role','backend','attempts','failed','success_pct','avg_ms','p95_ms','last_error']);
 
   if(!el('daily').hidden) el('daily-report').textContent=JSON.stringify(await get('/daily'),null,2);
+  if(!el('graph').hidden) drawGraph(await get('/graph'));
   el('report').textContent=JSON.stringify(i,null,2);
  }catch(e){el('warning').textContent='Dashboard disconnected. Retrying…'}
  finally{setTimeout(refresh,5000)}
