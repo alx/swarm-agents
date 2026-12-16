@@ -419,3 +419,9 @@ Use absolute paths. Start prints a batch ID after validating all committed input
 `synthesize BATCH [show]`
 
 After all batch reports complete, synthesize their summaries and up to three excerpts each. Source IDs combine job ID and zero-based evidence index. Quotes are checked against the pinned files. Citation validity does not establish that a conclusion is correct. Use show to read the last successful synthesis without invoking a model.
+
+### architecture
+
+`architecture REPO`
+
+Summarize eligible files by top-level component. Show inferred Python and JS/TS import edges for committed files up to 96 KB. Dynamic imports, external packages, aliases and generated code may be omitted. No project code runs.

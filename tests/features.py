@@ -285,3 +285,7 @@ with tempfile.TemporaryDirectory() as home:
     with patch.object(s,'mission_rows',return_value=[fixture]),patch.object(s,'lock'),patch.object(s,'ask',return_value='{"summary":"report","actions":[{"action":"test","sources":["99.0"]}]}'):
         reject(lambda:s.synthesize(['10']))
 
+
+    assert s.imports_for('lib/a.py','from . import b',{'lib/b.py'})==['lib/b.py']
+    assert s.imports_for('web/a.ts','import x from "./b"',{'web/b.ts'})==['web/b.ts']
+
