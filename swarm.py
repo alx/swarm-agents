@@ -2780,6 +2780,90 @@ def brainstorm(args):
     print('Session',session,report)
 
 
+db.execute('create table if not exists missions(batch integer,job integer primary key)')
+
+
+def mission_contexts(repo,manifest):
+    check(Path(git(repo,'rev-parse','--show-toplevel').strip()).resolve()==repo,'Use a repository root')
+    sha=git(repo,'rev-parse','HEAD').strip()
+    check(isinstance(manifest,list) and 1<=len(manifest)<=12,'Expected 1 to 12 missions')
+    contexts=[]
+    for mission in manifest:
+        files={}
+        task=mission['task']
+        check(isinstance(task,str) and 1<=len(task.strip())<=2000 and isinstance(mission['files'],list)
+              and 1<=len(mission['files'])<=12,'Expected question and evidence paths')
+        for path in mission['files']:
+            check(allowed_path(path) and git(repo,'ls-tree',sha,'--',path).startswith('100')
+                  and int(git(repo,'cat-file','-s',sha+':'+path))<32000,'Invalid evidence: '+path)
+            files[path]=git(repo,'show',sha+':'+path)
+            check('\0' not in files[path],'Binary file')
+        ctx=json.dumps(dict(task=task,files=files),ensure_ascii=False)
+        safe(ctx)
+        check(len(ctx.encode())<46000,'Reduce the evidence bundle')
+        contexts.append(ctx)
+    return sha,contexts
+
+
+def mission_rows(batch):
+    rows=db.execute('select j.* from missions m join jobs j on j.id=m.job where batch=? order by j.id',(batch,)).fetchall()
+    check(rows,'Unknown batch')
+    return rows
+
+
+def missions(args):
+    global db
+    if len(args)==3 and args[0] in ('start','daily'):
+        repo=Path(args[1]).resolve(strict=True)
+        sha,contexts=mission_contexts(repo,json.loads(Path(args[2]).read_text()))
+        lock()
+        batch=None
+        with db:
+            for ctx in contexts:
+                if args[0]=='daily':
+                    item=json.loads(ctx)
+                    paths=json.dumps(list(item['files']))
+                    db.execute('insert into audits(repo,task,files,due) select ?,?,?,0 where not exists '
+                               '(select 1 from audits where repo=? and task=? and files=?)',
+                               (str(repo),item['task'],paths,str(repo),item['task'],paths))
+                    continue
+                job=db.execute("insert into jobs(repo,base,state,context) values(?,?,'exploring',?)",
+                               (str(repo),sha,ctx)).lastrowid
+                batch=batch or job
+                db.execute('insert into missions values(?,?)',(batch,job))
+        print(batch if batch else 'Daily audits registered')
+        return
+    check(len(args)==2 and args[0] in ('run','show'),'Expected missions run|show ID')
+    batch=int(args[1])
+    if args[0]=='show':
+        for row in mission_rows(batch):
+            print(row['id'],row['state'],json.loads(row['context'])['task'],row['result'])
+        return
+    lock()
+    width=int((D/'parallel').read_text()) if (D/'parallel').exists() else 1
+    check(1<=width<=4,'Invalid queue width')
+    rows=[r for r in mission_rows(batch) if r['state']=='exploring' and not db.execute(
+        """select 1 from delays where job=? and due>? union all
+           select 1 from dependencies d join jobs p on p.id=d.prerequisite
+           where d.job=? and p.state not in ('report','completed')""",(r['id'],int(time.time()),r['id'])).fetchone()]
+    failed=False
+    for start in range(0,len(rows),width):
+        if (D/'pressure-gate').exists(): check(not pressure_reasons(),'Pressure gate active. Retry this batch later')
+        chunk=rows[start:start+width]
+        try:
+            if len(chunk)==1: process_job(chunk[0])
+            else:
+                mark_active('parallel')
+                try: parallel_jobs(chunk)
+                finally:
+                    db=sqlite3.connect('queue.sqlite',timeout=10)
+                    db.row_factory=sqlite3.Row
+        except Exception as exc:
+            failed=True
+            print(type(exc).__name__,'See missions show',batch,file=sys.stderr)
+    check(not failed and all(r['state']=='report' for r in mission_rows(batch)),'Some missions pending or paused')
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -2821,6 +2905,7 @@ def main(args):
     if cmd=='identity': return identity(a)
     if cmd=='transcripts': return transcripts(a)
     if cmd=='brainstorm': return brainstorm(a)
+    if cmd=='missions': return missions(a)
     if cmd=='health': return health()
     if cmd=='adaptive': return adaptive(a)
     if cmd=='cloud': return cloud_command(a)
@@ -2967,6 +3052,7 @@ def main(args):
     print('identity [create ROLE NAME "style" | use ROLE NAME | reset ROLE]')
     print('transcripts [on|off|clear]')
     print('brainstorm "question" | brainstorm show ID')
+    print('missions start|daily REPO MANIFEST | missions run|show ID')
     print('automation status|pause|resume')
     print('web enable|allow REPO|status|token|disable')
     print('learn ID accept|reject "practice"')
