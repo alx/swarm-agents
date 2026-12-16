@@ -296,3 +296,9 @@ with tempfile.TemporaryDirectory() as home:
         assert s.refresh_index(home,'3',{})['deleted']==1
         blob.assert_called_once()
 
+
+    docs={'a':{'flight':4,'aircraft':2},'b':{'aircraft':2,'takeoff':2},'c':{'vendor':1}}
+    hits=s.semantic_hits(docs,'flight')
+    assert [r['path'] for r in hits]==['a','b'] and hits[1]['related']==['aircraft']
+    assert s.semantic_hits(docs,'unknown')==[]
+
