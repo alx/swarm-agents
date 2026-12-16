@@ -353,3 +353,10 @@ with tempfile.TemporaryDirectory() as home:
     s.record('explorer','response','A',job=102)
     s.record('research-validation','quote-mismatch #12','A',job=102)
     assert s.validation_counts(101)['A']['reasons']=={'quote-mismatch':1}
+
+    s.live_backend='B/model'
+    with patch.object(s,'ask',return_value='{"verdict":"supported","reason":"ok","citations":["0"]}') as review:
+        assert s.peer_check(s.mission_rows(101)[1])['verdict']=='supported'
+        assert review.call_args.kwargs['exclude_author']=='A'
+        assert s.peer_check(s.mission_rows(101)[1])['backend']=='B/model'
+        assert review.call_count==1
