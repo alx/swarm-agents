@@ -505,3 +505,31 @@ The Priorities tab shows the last 50 mission events in UTC. `swarm missions time
 `swarm manager backlog ID` now reaches the ranking handler. `swarm missions recheck ID` retries only insufficient excerpt reviews once with up to 24 KB of pinned source context shared across files, via configured reviewer routes. Long files may be partial. Valid results replace cached opinions, leaving reports intact. `swarm missions conflicts ID` remains a separate scan.
 
 `swarm missions conflicts ID` uses the reviewer route for batch comparison even with independent code review enabled. Either report author may compare the batch. Individual peer checks still exclude their author, and code review still requires developer history when enabled. Invalid comparison output gets one retry. A failed scan leaves any previous scan intact.
+
+## Claim review
+
+Expanded reviews size their source text after backend selection. Local calls reserve 2,560 tokens using a conservative byte estimate and retain the existing 48 KB prompt ceiling. Cloud routes without live window metadata use a 32K estimate. Each fallback gets a fresh budget.
+
+`swarm missions sources JOB` inventories pinned evidence with byte counts and hashes. Claim checks request complete snapshots. A route that cannot fit all files is skipped. Individual report rechecks still allow clearly marked excerpts. No working tree or new file is read.
+
+`swarm missions claims ID` enumerates verbatim sentence and clause candidates from each summary and experiment. Keys include the job and report digest. Segmentation is deterministic and may keep compound statements together. No model call is made.
+
+`swarm missions verify-claims ID` checks up to six claims per reviewer call, excluding the originating explorer model. It caches valid groups and resumes on rerun. Verdicts are model opinions. Supported and disputed claims require exact pinned quotations. Inspect results with `swarm missions claims ID`. Large input may require a smaller follow-up mission.
+
+Claim type is a deterministic language heuristic. Experiment entries and suggestion phrases are proposals. Uncertain statements are hypotheses. Only factual candidates are sent to the verifier. Inspect classifications before use.
+
+`swarm missions correct ID` asks the explorer to rewrite disputed claims individually. Each replacement must cite a pinned excerpt. The original remains intact. Replacements await separate review. Calls are cached and can resume.
+
+Conflict scans now cover up to twelve citations per report, prioritizing file diversity within a shared budget. `swarm missions scans ID` shows the last scan attempts and backend metadata. Failed retries leave the prior successful scan intact.
+
+`swarm missions converge ID [1|2]` verifies unchecked facts and attempts up to that many total corrections per disputed claim, including previous runs. Insufficient evidence, repeated wording or the round limit stops revision. `swarm missions findings ID` reads the saved results. No project edits. This can make several calls per disputed claim.
+
+`swarm missions anomalies ID` flags measured output of at least 40,000 tokens or twice the median among fully measured jobs when at least three are available. Partial usage is marked separately. These thresholds are diagnostics only. Counters include retries and review calls.
+
+The Priorities tab summarizes the ten latest batches without showing source text or reviewer commentary. Corrected claims count once under the latest verdict. Restart the web service after updating.
+
+`swarm missions spec BATCH KEY "change" "acceptance test" FILE ...` uses a current supported key from `findings`, including a verified revision. Select files already pinned by that mission. The preview binds the request, test, source quote, scope and base to a token. Review it before queuing. Verify factual relevance manually. `swarm missions specs BATCH` lists previews.
+
+`swarm missions approve-spec TOKEN` queues one planning job after checking the selected files against the unchanged source revision. Run `swarm run`, inspect `swarm show JOB`, then `swarm approve JOB` and `swarm run` to implement. Review the diff, test and commit one scoped change manually. Only `swarm draft JOB main --push` publishes a draft. For spec jobs this reruns existing QA and reviewer checks before pushing the exact commit. Unsupported QA profiles stop publication. No automatic push or merge of project changes.
+
+For an existing batch, inspect `swarm missions claims 4`, then run `swarm missions converge 4 1` and `swarm missions findings 4`. Export again for an appended claim review section. The original summary, manager backlog and report-level scores remain historical assessments. Claim confidence is categorical. Verified quotations prove text membership only. Always check that they actually support the interpretation.

@@ -344,20 +344,21 @@ with tempfile.TemporaryDirectory() as home:
             s.db.execute('insert into jobs(id,repo,state,context,result) values(?,?,?,?,?)',(i,'repo',state,json.dumps(evidence_data),'old'))
             s.db.execute('insert into missions values(101,?)',(i,))
     with patch.object(s,'lock'),patch.object(s,'explore',return_value=json.dumps(report)) as worker:
+        s.record('explorer','response','A/original',job=102)
         s.missions(['resume','101'])
         assert worker.call_count==2
         assert s.mission_rows(101)[0]['result']=='old'
 
     assert '1.3' in calls.call_args_list[0].args[0]
 
-    s.record('explorer','response','A',job=102)
-    s.record('research-validation','quote-mismatch #12','A',job=102)
-    assert s.validation_counts(101)['A']['reasons']=={'quote-mismatch':1}
+    s.record('explorer','response','A/original',job=102)
+    s.record('research-validation','quote-mismatch #12','A/original',job=102)
+    assert s.validation_counts(101)['A/original']['reasons']=={'quote-mismatch':1}
 
     s.live_backend='B/model'
     with patch.object(s,'ask',return_value='{"verdict":"supported","reason":"ok","citations":["0"]}') as review:
         assert s.peer_check(s.mission_rows(101)[1])['verdict']=='supported'
-        assert review.call_args.kwargs['exclude_author']=='A'
+        assert review.call_args.kwargs['exclude_author']=='A/original'
         assert s.peer_check(s.mission_rows(101)[1])['backend']=='B/model'
         assert review.call_count==1
 
@@ -422,7 +423,7 @@ with tempfile.TemporaryDirectory() as home:
     with patch.object(s,'lock'),patch.object(s,'ask',return_value='```json\\n{"verdict":"supported","reason":"ok","citations":["a.py"]}\\n```'.replace('\\n','\n')) as peer:
         s.main(['missions','recheck','101'])
         s.main(['missions','recheck','101'])
-        assert peer.call_count==1 and 'real line' in peer.call_args.args[0]
+        assert peer.call_count==1 and 'real line' in s.fit_review(peer.call_args.args[0],peer.call_args.kwargs['review_row'],32768)
     assert s.peer_result(s.mission_rows(101)[1])['scope']=='pinned-context'
     assert s.review_json('```json\n[]\n```')==[]
 
@@ -436,3 +437,83 @@ with tempfile.TemporaryDirectory() as home:
         reject(lambda:s.ask('code review','reviewer'))
         assert infer.call_count==4
     (s.D/'independent-review').unlink()
+
+    sample=dict(context=json.dumps(dict(files={'a.py':'x'*31000})),result=json.dumps(report))
+    assert json.loads(s.fit_review('',sample,32768))['a.py']['partial']
+    assert not json.loads(s.fit_review('',sample,500224))['a.py']['partial']
+    assert len(s.fit_review('prefix',sample,8192).encode())<=8192-2560
+
+    assert s.mission_inventory(s.mission_job(102))[0]['path']=='a.py'
+    mixed=dict(sample,context=json.dumps(dict(files={'a.py':'a','b.py':'z'*30000})),complete=True)
+    assert len(json.loads(s.fit_review('',mixed,500224))['b.py'])==30000
+    try: s.fit_review('',mixed,8192)
+    except s.BackendError: pass
+    else: raise AssertionError('truncated evidence')
+
+    fixture_claim=dict(id=500,result=json.dumps(dict(report,summary='V1.2 works. F-W is moderate; confidence is possible.')))
+    assert len(list(s.claim_rows(fixture_claim)))==4
+    assert len({c['key'] for c in s.batch_claims(101)})==6
+
+    one=next(s.claim_rows(s.mission_job(102)))
+    opinion=dict(key=one['key'],verdict='supported',reason='present',path='a.py',quote='real line')
+    reject(lambda:s.check_opinions([one],[dict(opinion,quote='invented')],evidence_data['files']))
+    s.record('explorer','response','A/original',job=102)
+    with patch.object(s,'ask',return_value=json.dumps([opinion])) as call:
+        s.assess_group(s.mission_job(102),[one])
+        assert call.call_args.kwargs['review_row']['complete']
+        assert s.claim_result(one)['verdict']=='supported'
+
+    assert s.claim_type('summary','May indicate activity')=='hypothesis'
+    assert s.claim_type('experiment','Baseline')=='proposal'
+    assert s.claim_type('summary','F-W returns POSSIBLE')=='fact'
+
+    disputed=dict(opinion,verdict='disputed')
+    with s.db: s.db.execute('update claim_reviews set body=? where token=?',(json.dumps(disputed),one['key']))
+    with patch.object(s,'ask',return_value=json.dumps(dict(text='Narrower claim',path='a.py',quote='real line'))):
+        change=s.revise_claim(s.mission_job(102),one,one)
+        assert s.revisions_for(one)==[change] and not s.claim_result(change)
+
+    mixed_report=dict(evidence=[dict(path=p,quote=p) for p in ['a','a','b']])
+    assert list(s.conflict_sample(mixed_report,3,2))==['3.0','3.2']
+    assert s.db.execute("select outcome from events where role='conflict-scan' order by id desc limit 1").fetchone()[0]=='invalid'
+
+    with patch.object(s,'ask',return_value=json.dumps([dict(opinion,key=change['key'])])) as verify_call:
+        s.converge_one(s.mission_job(102),one,1)
+        assert s.resolved_item(one)['status']=='supported'
+        assert verify_call.call_args.kwargs['exclude_author']==change['author']
+        assert s.claim_result(one)['verdict']=='disputed'
+    reject(lambda:s.converge(101,3))
+
+    stats=list(s.output_alerts([dict(job=i,responses=1,measured_replies=1,measured_output_tokens=t)
+                                 for i,t in enumerate([10866,54550,19169,None])]))
+    assert stats[1]['alerts']==['high-total','twice-median']
+    assert stats[-1]['coverage']=='partial'
+
+    panel=next(r for r in s.executive_summary()['claim_counts'] if r['batch']==101)
+    assert panel['revised']==1 and panel['supported']==1 and panel['proposal']==3
+    assert 'Narrower claim' not in json.dumps(panel)
+
+    reject(lambda:s.make_spec(101,one['key'],'change','test',['a.py']))
+    reject(lambda:s.make_spec(101,change['key'],'change','test',['secret.txt']))
+    token,raw=s.make_spec(101,change['key'],'change','test',['a.py'])
+    assert json.loads(raw)['evidence']['quote']=='real line'
+    with patch.object(s,'lock'):
+        s.main(['missions','spec','101',change['key'],'change','test','a.py'])
+        assert s.db.execute('select job from research_specs where token=?',(token,)).fetchone()[0] is None
+
+    with patch.object(s,'lock'),patch.object(s,'mission_contexts',return_value=('different',[json.dumps(evidence_data)])) as ctx:
+        reject(lambda:s.approve_spec(token))
+        ctx.return_value=(None,[json.dumps(evidence_data)])
+        s.main(['missions','approve-spec',token])
+        reject(lambda:s.approve_spec(token))
+    jobid=s.db.execute('select job from research_specs where token=?',(token,)).fetchone()[0]
+    assert s.db.execute('select state from jobs where id=?',(jobid,)).fetchone()[0]=='queued'
+    candidate=dict(id=jobid,base='base',tree='repo',context=json.dumps(evidence_data))
+    with patch.object(s,'git',side_effect=['commit','base','extra.py']),patch.object(s,'verify') as gate:
+        reject(lambda:s.approved_commit(candidate))
+        assert not gate.called
+    with patch.object(s,'git',side_effect=['commit','base','a.py','100644',evidence_data['files']['a.py'],'commit','']),patch.object(s,'snapshot',return_value=evidence_data['files']),patch.object(s,'verify') as gate:
+        assert s.approved_commit(candidate)=='commit'
+        gate.assert_called_once_with(candidate,0)
+    assert 'Claim reviews and proposed corrections' in '\n'.join(s.briefing_markdown(101))
+    assert 'verified excerpt' in s.resolved_item(one)['confidence']
