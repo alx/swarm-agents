@@ -2343,6 +2343,31 @@ def council(args):
     print(raw)
 
 
+def retrieve(query,projects):
+    terms=set(re.findall(r'\w{3,}',query.casefold()))
+    check(terms,'Supply at least one search term')
+    hits=[]
+    for kind,sql in [('note','select id,repo,note from notes order by id desc limit 2000'),
+                     ('report',"select id,repo,result from jobs where state='report' order by id desc limit 500")]:
+        for ident,repo,body in db.execute(sql):
+            if projects and repo not in projects: continue
+            if kind=='report':
+                try: body=json.loads(body)['summary']
+                except (KeyError,ValueError,TypeError): continue
+            if not isinstance(body,str): continue
+            words=re.findall(r'\w{3,}',body.casefold())
+            match=terms.intersection(words)
+            if not match: continue
+            start=max(0,min(body.casefold().find(w) for w in match)-60)
+            hits.append(dict(project=repo,kind=kind,id=ident,score=len(match),excerpt=body[start:start+360]))
+    return sorted(hits,key=lambda h:(-h['score'],-h['id']))[:10]
+
+
+def knowledge(args):
+    check(args,'Enter search terms')
+    print(json.dumps(retrieve(args[0],{str(Path(p).resolve()) for p in args[1:]}),indent=2))
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -2375,6 +2400,7 @@ def main(args):
     if cmd=='quality': return quality(a)
     if cmd=='depends': return depends(a)
     if cmd=='council': return council(a)
+    if cmd=='knowledge': return knowledge(a)
     if cmd=='health': return health()
     if cmd=='adaptive': return adaptive(a)
     if cmd=='cloud': return cloud_command(a)
@@ -2512,6 +2538,7 @@ def main(args):
     print('quality ROLE')
     print('depends [JOB [PREREQUISITE ... | clear | complete]]')
     print('council ID [show]')
+    print('knowledge "query" [REPO ...]')
     print('automation status|pause|resume')
     print('web enable|allow REPO|status|token|disable')
     print('learn ID accept|reject "practice"')
