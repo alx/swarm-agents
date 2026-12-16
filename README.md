@@ -455,3 +455,15 @@ Optional example: swarm delegate fami primary. An 18,000-byte prompt, four files
 `backlog [on|off|JOB WEIGHT]`
 
 Preview eligible work in recommended order, even while disabled. One point per hour since the earliest job event, ten for approval, three per dependent up to fifteen, plus a manual weight. Enable to schedule by score. Disabled keeps FIFO. The current top 100 are considered per invocation.
+
+### priorities
+
+`priorities`
+
+The Priorities tab recommends actions from job states, node health, outstanding reports and eligible work. Run swarm priorities for the same local summary. It never invokes a model or schedules edits.
+
+### Toulouse research quick start
+
+From the updated swarm-agents checkout, run bash airbus-research.sh ~/toulouse-airbus-tracker. Supply the actual repository root if different. The launcher submits three independent questions from airbus-missions.json with fixed committed files, then runs this batch only. It never starts recurring jobs or invokes deployment scripts. Use swarm missions show ID for results and swarm synthesize ID for an optional fourth inference. To avoid duplicates, resume an existing batch with swarm missions run ID. For a paused job inspect swarm show JOB and correct the problem before swarm retry JOB.
+
+The three questions use the same local HEAD. They cover classification errors, missing indicators, and deployment or chart risks. This is snapshot research, without live ADS-B ingestion, user interviews or browser measurements. Only selected evidence is supplied. Inspect the explorer order before running on private data. No paid provider is added by this release.

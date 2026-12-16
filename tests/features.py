@@ -323,3 +323,6 @@ with tempfile.TemporaryDirectory() as home:
     with s.db: s.db.execute('delete from dependencies where job=2')
     assert s.eligible_backlog(s.db)[0]['id']==2
 
+
+    assert 'ranking' in s.executive_summary()
+

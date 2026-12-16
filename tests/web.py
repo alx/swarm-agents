@@ -79,6 +79,7 @@ with tempfile.TemporaryDirectory() as h:
     with s.db: s.db.execute('insert into dependencies values(1,1)')
     assert client.get('/graph').json[0][:2]==[1,1]
     with s.db: s.db.execute('delete from dependencies')
+    assert client.get('/executive').json['counts']['queued']==1
     s.lock()
     s.mark_active('qa')
     status=client.get('/status').json
