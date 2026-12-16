@@ -322,7 +322,7 @@ def ask(prompt, role='developer', *, exclude_author=None):
     choices=ranked(role)
     if (D/'learn-ranking').exists() and role in SPECIALISTS:
         choices=learned_order(role,choices)
-    if role=='reviewer' and (D/'independent-review').exists():
+    if role=='reviewer' and not exclude_author and (D/'independent-review').exists():
         choices=independent_choices(active_job,choices)
     if role in SPECIALISTS and (D/'delegate.json').exists():
         data={}
@@ -333,7 +333,7 @@ def ask(prompt, role='developer', *, exclude_author=None):
         choices=delegate_order(tier,choices,json.loads((D/'delegate.json').read_text()))
         record('delegation',tier)
     if exclude_author:
-        choices=[spec for spec in choices if describe(spec).split('/',1)[-1]!=exclude_author.split('/',1)[-1]]
+        choices=[spec for spec in choices if spec['model'].casefold()!=exclude_author.split('/',1)[-1].casefold()]
     for spec,wait in dispatch_order(choices):
         if role!='probe' and cooling(spec):
             record(role,'cooldown',describe(spec))
@@ -3417,6 +3417,23 @@ def detect_conflicts(batch):
     print(json.dumps(items,indent=2))
 
 
+def confidence(rows):
+    conflicts=conflicts_for(rows)
+    for row in rows:
+        if row['state']!='report': continue
+        result=json.loads(row['result'])
+        files=json.loads(row['context'])['files']
+        evidence=result['evidence']
+        verified=bool(evidence) and all(e['quote'].strip() and e['quote'] in files.get(e['path'],'') for e in evidence)
+        verdict=(peer_result(row) or {}).get('verdict','unchecked')
+        flagged=any(item[k].startswith(str(row['id'])+'.') for item in conflicts or [] for k in ('left','right'))
+        multiple=len({e['path'] for e in evidence})>1
+        score=1+int(multiple)+int(verdict=='supported')+int(conflicts is not None)
+        if not verified or flagged or verdict=='disputed': score=0
+        yield dict(job=row['id'],score_of_4=score,verified=verified,multiple_files=multiple,
+                   peer=verdict,conflict=flagged if conflicts is not None else None)
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -3462,6 +3479,7 @@ def main(args):
     if cmd=='missions' and len(a)==2 and a[0]=='check': return check_batch(int(a[1]))
     if cmd=='missions' and len(a)>=3 and a[0]=='expand': return expand_evidence(a[1:])
     if cmd=='missions' and len(a)==2 and a[0]=='conflicts': return detect_conflicts(int(a[1]))
+    if cmd=='missions' and len(a)==2 and a[0]=='confidence': return print(json.dumps(list(confidence(mission_rows(int(a[1])))),indent=2))
     if cmd=='missions': return missions(a)
     if cmd=='synthesize': return synthesize(a)
     if cmd=='architecture': return architecture(a)
