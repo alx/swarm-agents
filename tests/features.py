@@ -347,3 +347,5 @@ with tempfile.TemporaryDirectory() as home:
         s.missions(['resume','101'])
         assert worker.call_count==2
         assert s.mission_rows(101)[0]['result']=='old'
+
+    assert '1.3' in calls.call_args_list[0].args[0]

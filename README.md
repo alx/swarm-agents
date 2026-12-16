@@ -475,3 +475,7 @@ Run `swarm missions diagnose 4` for job states and validation reasons. This read
 Run `swarm missions resume 4` to requeue only paused exploration jobs from that batch, then run eligible exploration work while preserving finished reports. Existing dependencies and resource checks still apply. The model may retry using numbered source lines when they fit the prompt budget. The worker copies each selected line from the pinned snapshot and verifies all quotes. A valid reference cannot establish whether the inference is correct.
 
 After all reports finish, use `swarm synthesize 4`. Avoid starting the launcher again for an existing batch.
+
+## Research reliability
+
+Explorers request numbered source lines immediately when the expanded snapshot fits. Large inputs retain the strict quote format.
