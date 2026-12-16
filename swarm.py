@@ -3013,6 +3013,50 @@ def index(args):
     print(json.dumps(refresh_index(*source_tree(repo))))
 
 
+def semantic_hits(docs,query):
+    import collections,math
+    df=collections.Counter()
+    stop=set('the for from and def let var const not import return this that with else you are self true false none function use'.split())
+    for terms in docs.values(): df.update(terms.keys())
+    def unit(v):
+        norm=math.sqrt(sum(x*x for x in v.values())) or 1
+        return {k:x/norm for k,x in v.items()}
+    def vector(terms):
+        return unit({t:(1+math.log(n))*(1+math.log((1+len(docs))/(1+df[t])))
+                     for t,n in terms.items() if t not in stop and t in df})
+    q=vector(tokenize(query))
+    if not q: return []
+    def dot(v,w): return sum(x*w.get(t,0) for t,x in v.items())
+    neighbors=collections.Counter()
+    seeds=[]
+    for path,terms in docs.items():
+        vec=vector(terms)
+        score=dot(q,vec)
+        if score: seeds.append((score,path))
+    for score,path in sorted(seeds,reverse=True)[:6]:
+        for term,weight in vector(docs[path]).items():
+            if term not in q and df[term]>=2 and df[term]<len(docs):
+                neighbors[term]+=score*weight
+    expanded=unit(dict(neighbors.most_common(24)))
+    result=[]
+    for path,terms in docs.items():
+        vec=vector(terms)
+        score=dot(q,vec)+.35*dot(expanded,vec)
+        if score:
+            result.append(dict(path=path,score=round(score,5),direct=sorted(q.keys()&vec.keys()),
+                               related=[t for t in expanded if t in vec][:6]))
+    return sorted(result,key=lambda r:-r['score'])[:10]
+
+
+def semantic(args):
+    check(len(args)==2,'semantic REPO QUERY')
+    repo=str(Path(args[0]).resolve())
+    row=db.execute('select sha from indexed where repo=?',(repo,)).fetchone()
+    check(row,'Run swarm index REPO first')
+    docs={p:json.loads(t) for p,t in db.execute('select path,terms from catalog where repo=?',(repo,))}
+    print(json.dumps(dict(commit=row[0],hits=semantic_hits(docs,args[1])),indent=2))
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -3058,6 +3102,7 @@ def main(args):
     if cmd=='synthesize': return synthesize(a)
     if cmd=='architecture': return architecture(a)
     if cmd=='index': return index(a)
+    if cmd=='semantic': return semantic(a)
     if cmd=='health': return health()
     if cmd=='adaptive': return adaptive(a)
     if cmd=='cloud': return cloud_command(a)
@@ -3208,6 +3253,7 @@ def main(args):
     print('synthesize BATCH [show]')
     print('architecture REPO')
     print('index REPO [find "terms"|clear]')
+    print('semantic REPO "query"')
     print('automation status|pause|resume')
     print('web enable|allow REPO|status|token|disable')
     print('learn ID accept|reject "practice"')

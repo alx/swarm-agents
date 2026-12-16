@@ -431,3 +431,9 @@ Summarize eligible files by top-level component. Show inferred Python and JS/TS 
 `index REPO [find "terms"|clear]`
 
 Index selected committed files on demand. Only changed blobs are read on subsequent runs. Search uses the last index until refreshed. Paths, Git IDs and word counts can contain private information. Use clear to remove them from the active database.
+
+### semantic
+
+`semantic REPO "query"`
+
+Distributional search expands literal matches through terms shared with neighboring files in this repository. No external API or downloaded embeddings. Unseen vocabulary cannot be inferred. The output shows direct and related words so you can inspect why files ranked.
