@@ -488,3 +488,7 @@ with tempfile.TemporaryDirectory() as home:
                                  for i,t in enumerate([10866,54550,19169,None])]))
     assert stats[1]['alerts']==['high-total','twice-median']
     assert stats[-1]['coverage']=='partial'
+
+    panel=next(r for r in s.executive_summary()['claim_counts'] if r['batch']==101)
+    assert panel['revised']==1 and panel['supported']==1 and panel['proposal']==3
+    assert 'Narrower claim' not in json.dumps(panel)

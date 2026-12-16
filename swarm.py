@@ -1778,6 +1778,7 @@ WEB_HTML=WEB_STYLE+"""<header><h1>Swarm <b>/</b> Operations</h1><small id="clock
 <section hidden id="executive"><h2>Priorities</h2><div class="row" id="totals"></div><h3>Recommended actions</h3><div id="actions"></div>
 <h3>Eligible work by score</h3><div class="scroll" id="ranking"></div>
 <h3>Research batches</h3><div id="batches"></div>
+<h3>Research quality</h3><div class="scroll" id="claimCounts"></div>
 <h3>Mission timeline (UTC)</h3><div class="scroll" id="timeline"></div>
 <h3>Latest measured inference</h3><div class="scroll" id="timings"></div></section>
 <section hidden id="diagnostics"><h2>Shareable diagnostic summary</h2><p>Review before sharing. Excludes task text, project names, credentials, endpoint names and source files.</p>
@@ -1879,6 +1880,7 @@ async function refresh(){
     el('actions').replaceChildren();
     for(const action of overview.actions)add(el('actions'),'p',action);
     table('ranking',overview.ranking,['id','project','state','score']);
+    table('claimCounts',overview.claim_counts,['batch','supported','disputed','insufficient','unchecked','proposal','hypothesis','revised']);
     table('timeline',overview.timeline,['batch','at','job','role','backend','outcome','duration_ms']);
     table('batches',overview.batches,['batch','total','reports','synthesized']);
     table('timings',overview.timings,['role','backend','first_ms','elapsed_ms','output_tokens']);
@@ -3276,6 +3278,7 @@ def executive_summary():
                    case when s.batch is null then 'no' else 'yes' end synthesized
                    from missions m join jobs j on j.id=m.job left join syntheses s on s.batch=m.batch
                    group by m.batch order by m.batch desc limit 10""")]
+        claim_counts=list(quality_panel(con,batches))
         timeline=mission_timeline(con)
         timings=[dict(r) for r in con.execute("select * from inference order by rowid desc limit 10")]
         counts=dict(con.execute("select state,count(*) from jobs group by state"))
@@ -3290,7 +3293,7 @@ def executive_summary():
     if ranking:
         actions.append(f"Highest eligible score belongs to #{ranking[0]['id']}.")
     return dict(counts=counts,actions=actions or ['No pending recommendations.'],
-                ranking=ranking,batches=batches,timings=timings,timeline=timeline)
+                ranking=ranking,batches=batches,timings=timings,timeline=timeline,claim_counts=claim_counts)
 
 
 def priorities(args):
@@ -3882,6 +3885,25 @@ def output_alerts(rows):
         if typical and complete(r) and amount>=2*typical: reasons.append('twice-median')
         yield dict(job=r['job'],tokens=amount,coverage='complete' if complete(r) else 'partial',
                    median=typical,alerts=reasons)
+
+
+def quality_panel(con,batches):
+    for entry in batches:
+        batch=entry['batch']
+        counts=dict(supported=0,disputed=0,insufficient=0,unchecked=0,proposal=0,hypothesis=0,revised=0)
+        reviews={t:json.loads(b)['verdict'] for t,b in con.execute(
+            'select token,body from claim_reviews join missions using(job) where batch=?',(batch,))}
+        revised={k:json.loads(b)['key'] for k,b in con.execute(
+            """select origin,r.body from replacements r join claim_reviews c on c.token=r.origin
+               join missions m on m.job=c.job where m.batch=? order by round""",(batch,))}
+        for row in con.execute("""select j.id,j.result from missions m join jobs j on j.id=m.job
+                                  where batch=? and state='report'""",(batch,)):
+            for item in claim_rows(row):
+                key=item['key']
+                if key in revised: counts['revised']+=1
+                status=reviews.get(revised.get(key,key),'unchecked') if item['kind']=='fact' else item['kind']
+                counts[status]+=1
+        yield dict(batch=batch,**counts)
 
 
 def main(args):
