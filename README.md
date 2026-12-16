@@ -481,3 +481,5 @@ After all reports finish, use `swarm synthesize 4`. Avoid starting the launcher 
 Explorers request numbered source lines immediately when the expanded snapshot fits. Large inputs retain the strict quote format.
 
 `swarm missions validation ID` counts explorer replies and recorded rejection reasons per model. Missing historical validation events do not prove success.
+
+`swarm missions check ID` requests a second opinion on each completed report from a different configured reviewer model. Results are cached by report digest. No independent route means no verdict. A model opinion still needs human review.
