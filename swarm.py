@@ -2966,6 +2966,53 @@ def architecture(args):
     print(json.dumps(dict(commit=sha,components=groups,modules=edges),indent=2))
 
 
+db.execute('create table if not exists catalog(repo text,path text,oid text,terms text,primary key(repo,path))')
+db.execute('create table if not exists indexed(repo text primary key,sha text)')
+
+
+def tokenize(text):
+    import collections
+    return dict(collections.Counter(re.findall('[a-z][a-z0-9]{2,40}',text.lower())).most_common(512))
+
+
+def refresh_index(repo,sha,names):
+    key=str(repo)
+    old=dict(db.execute('select path,oid from catalog where repo=?',(key,)))
+    changed={p:oid for p,oid in names.items() if old.get(p)!=oid}
+    deleted=old.keys()-names.keys()
+    with db:
+        db.executemany('delete from catalog where repo=? and path=?',[(key,p) for p in deleted])
+        for path,oid in changed.items():
+            body=source_text_blob(repo,oid)
+            terms=tokenize(path+' '+body) if body else {}
+            db.execute('insert or replace into catalog values(?,?,?,?)',(key,path,oid,json.dumps(terms)))
+        db.execute('insert or replace into indexed values(?,?)',(key,sha))
+    return dict(commit=sha,changed=len(changed),deleted=len(deleted),reused=len(names)-len(changed))
+
+
+def index(args):
+    check(args,'index REPO')
+    repo=Path(args[0]).resolve()
+    if args[1:]==['clear']:
+        lock()
+        with db:
+            for table in ('catalog','indexed'):
+                db.execute('delete from '+table+' where repo=?',(str(repo),))
+        return
+    if len(args)==3 and args[1]=='find':
+        terms=tokenize(args[2])
+        hits=[]
+        for path,raw in db.execute('select path,terms from catalog where repo=?',(str(repo),)):
+            data=json.loads(raw)
+            score=sum(min(10,data.get(t,0)) for t in terms)
+            if score: hits.append((score,path))
+        print(json.dumps(sorted(hits,reverse=True)[:12]))
+        return
+    check(len(args)==1,'index REPO [find QUERY|clear]')
+    lock()
+    print(json.dumps(refresh_index(*source_tree(repo))))
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -3010,6 +3057,7 @@ def main(args):
     if cmd=='missions': return missions(a)
     if cmd=='synthesize': return synthesize(a)
     if cmd=='architecture': return architecture(a)
+    if cmd=='index': return index(a)
     if cmd=='health': return health()
     if cmd=='adaptive': return adaptive(a)
     if cmd=='cloud': return cloud_command(a)
@@ -3159,6 +3207,7 @@ def main(args):
     print('missions start|daily REPO MANIFEST | missions run|show ID')
     print('synthesize BATCH [show]')
     print('architecture REPO')
+    print('index REPO [find "terms"|clear]')
     print('automation status|pause|resume')
     print('web enable|allow REPO|status|token|disable')
     print('learn ID accept|reject "practice"')

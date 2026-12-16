@@ -425,3 +425,9 @@ After all batch reports complete, synthesize their summaries and up to three exc
 `architecture REPO`
 
 Summarize eligible files by top-level component. Show inferred Python and JS/TS import edges for committed files up to 96 KB. Dynamic imports, external packages, aliases and generated code may be omitted. No project code runs.
+
+### index
+
+`index REPO [find "terms"|clear]`
+
+Index selected committed files on demand. Only changed blobs are read on subsequent runs. Search uses the last index until refreshed. Paths, Git IDs and word counts can contain private information. Use clear to remove them from the active database.
