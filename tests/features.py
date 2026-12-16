@@ -188,3 +188,10 @@ with tempfile.TemporaryDirectory() as home:
         s.depends(['2','clear'])
         assert not s.db.execute('select * from dependencies').fetchall()
 
+
+    votes=[dict(vote=v,reason='test') for v in ['accept','revise','revise','accept']]
+    with patch.object(s,'opinion',side_effect=votes) as mocked:
+        assert s.deliberate([dict(model='x'),dict(model='y')],'task')['outcome']=='human_review'
+        assert mocked.call_count==4
+    reject(lambda:s.deliberate([dict(model='x'),dict(model='y',cloud=True)],'task'))
+

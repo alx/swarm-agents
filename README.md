@@ -340,3 +340,9 @@ One synthetic arithmetic bug is evaluated against role-specific expected fields.
 `depends [JOB [PREREQUISITE ... | clear | complete]]`
 
 Use swarm depends 7 3 4 to wait for both prerequisites. Research reports automatically satisfy the gate. Use swarm depends 3 complete after human acceptance of reviewed work. This marks it completed without committing or merging. Cancelled or paused prerequisites stay blocking until cleared. Dependencies control timing only. Jobs retain their original snapshots.
+
+### council
+
+`council ID [show]`
+
+The first two distinct local reviewer models vote and, on disagreement, each receives the other critique for one additional round. The stored result is advisory, never an approval or a QA pass. Re-run after edits to refresh the saved report.
