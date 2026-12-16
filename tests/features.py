@@ -395,3 +395,14 @@ with tempfile.TemporaryDirectory() as home:
 
     markdown='\n\n'.join(s.briefing_markdown(101))
     assert '102.0 a.py' in markdown and '## Mission 103' in markdown and '    Improve tests' in markdown
+
+    with patch.object(s,'lock'),patch.object(s,'mission_contexts',return_value=('new',[json.dumps(evidence_data)]*3)):
+        s.schedule_repeat(101,'on')
+        with s.db: s.db.execute('update repeat_batches set due=0')
+        s.enqueue_repeats()
+        latest=s.db.execute('select latest from repeat_batches').fetchone()[0]
+        assert latest!=101
+        reject(lambda:list(s.mission_changes(latest)))
+        with s.db: s.db.execute("update jobs set state='report',result=? where id>=?",(json.dumps(report),latest))
+        assert list(s.mission_changes(latest))[0]['changed_files']==[]
+        s.schedule_repeat(101,'off')

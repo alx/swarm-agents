@@ -677,6 +677,7 @@ def run():
             record('scheduler','deferred-'+','.join(reasons))
             return print('Queue deferred:',*reasons)
     enqueue_audits()
+    enqueue_repeats()
     if (D/'manager-on').exists():
         manager_cycle()
     candidates=eligible_backlog(db,(D/'backlog-on').exists())
@@ -3522,6 +3523,65 @@ def briefing_markdown(batch):
     yield block('Unchecked' if findings is None else json.dumps(findings,ensure_ascii=False))
 
 
+db.execute('create table if not exists repeat_batches(root integer primary key,latest integer,due integer)')
+db.execute('create table if not exists previous_batches(batch integer primary key,previous integer)')
+
+
+def schedule_repeat(batch,mode):
+    lock()
+    check(mode in ('on','off'),'Use on or off')
+    with db:
+        if mode=='off':
+            db.execute('delete from repeat_batches where root=?',(batch,))
+        else:
+            check(all(r['state']=='report' for r in mission_rows(batch)),'Complete this batch first')
+            check(not db.execute('select 1 from previous_batches where batch=?',(batch,)).fetchone(),'Use original batch ID')
+            db.execute('insert or ignore into repeat_batches values(?,?,?)',(batch,batch,int(time.time())+86400))
+    list_repeats()
+
+
+def list_repeats():
+    for row in db.execute("select root,latest,datetime(due,'unixepoch') as due_utc from repeat_batches"):
+        print(json.dumps(dict(row)))
+
+
+def enqueue_repeats():
+    now=int(time.time())
+    for root,latest in db.execute('select root,latest from repeat_batches where due<=? order by due limit 10',(now,)).fetchall():
+        rows=mission_rows(latest)
+        with db: db.execute('update repeat_batches set due=? where root=?',(now+3600,root))
+        if any(r['state']!='report' for r in rows): continue
+        repo=rows[0]['repo']
+        manifest=[dict(task=c['task'],files=list(c['files'])) for c in (json.loads(r['context']) for r in rows)]
+        try:
+            sha,contexts=mission_contexts(Path(repo),manifest)
+        except (ValueError,OSError,sp.SubprocessError):
+            record('repeat','snapshot-rejected',job=root)
+            continue
+        with db:
+            batch=None
+            for ctx in contexts:
+                i=db.execute("insert into jobs(repo,base,context,state) values(?,?,?,'exploring')",(repo,sha,ctx)).lastrowid
+                batch=batch or i
+                db.execute('insert into missions values(?,?)',(batch,i))
+            db.execute('insert into previous_batches values(?,?)',(batch,latest))
+            db.execute('update repeat_batches set latest=?,due=? where root=?',(batch,now+86400,root))
+        record('repeat','scheduled',job=batch)
+
+
+def mission_changes(batch):
+    import difflib
+    prior=db.execute('select previous from previous_batches where batch=?',(batch,)).fetchone()
+    check(prior,'No previous recurring batch')
+    before,after=mission_rows(prior[0]),mission_rows(batch)
+    check(all(r['state']=='report' for r in after),'Finish the new reports first')
+    for old,new in zip(before,after,strict=True):
+        a,b=[json.loads(r['context'])['files'] for r in (old,new)]
+        change=list(difflib.unified_diff(*(json.loads(r['result'])['summary'].splitlines() for r in (old,new)),lineterm=''))
+        yield dict(previous=old['id'],job=new['id'],base=new['base'],
+                   changed_files=sorted(p for p in set(a)|set(b) if a.get(p)!=b.get(p)),summary_diff=change)
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -3573,6 +3633,9 @@ def main(args):
     if cmd=='missions' and len(a)==2 and a[0]=='timeline': return print(json.dumps(mission_timeline(db,int(a[1])),indent=2))
     if cmd=='missions' and len(a)==2 and a[0]=='usage': return print(json.dumps(list(mission_usage(int(a[1]))),indent=2))
     if cmd=='missions' and len(a)==2 and a[0]=='export': return print('\n\n'.join(briefing_markdown(int(a[1]))))
+    if cmd=='missions' and len(a)==3 and a[0]=='repeat': return schedule_repeat(int(a[1]),a[2])
+    if cmd=='missions' and a==['repeats']: return list_repeats()
+    if cmd=='missions' and len(a)==2 and a[0]=='changes': return print(json.dumps(list(mission_changes(int(a[1]))),indent=2))
     if cmd=='missions': return missions(a)
     if cmd=='synthesize': return synthesize(a)
     if cmd=='architecture': return architecture(a)
