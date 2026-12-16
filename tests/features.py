@@ -347,3 +347,69 @@ with tempfile.TemporaryDirectory() as home:
         s.missions(['resume','101'])
         assert worker.call_count==2
         assert s.mission_rows(101)[0]['result']=='old'
+
+    assert '1.3' in calls.call_args_list[0].args[0]
+
+    s.record('explorer','response','A',job=102)
+    s.record('research-validation','quote-mismatch #12','A',job=102)
+    assert s.validation_counts(101)['A']['reasons']=={'quote-mismatch':1}
+
+    s.live_backend='B/model'
+    with patch.object(s,'ask',return_value='{"verdict":"supported","reason":"ok","citations":["0"]}') as review:
+        assert s.peer_check(s.mission_rows(101)[1])['verdict']=='supported'
+        assert review.call_args.kwargs['exclude_author']=='A'
+        assert s.peer_check(s.mission_rows(101)[1])['backend']=='B/model'
+        assert review.call_count==1
+
+    assert s.referenced_paths(dict(report,uncertainties=['Missing site.js and auth.json']),['js/site.js','auth.json','other.js'],{})==['js/site.js']
+
+    with s.db: s.db.execute('update jobs set result=? where id=101',(json.dumps(report),))
+    with patch.object(s,'lock'),patch.object(s,'ask',return_value='[{"left":"101.0","right":"101.0","reason":"x"}]'):
+        reject(lambda:s.detect_conflicts(101))
+    with patch.object(s,'lock'),patch.object(s,'ask',return_value='[]'):
+        s.detect_conflicts(101)
+        assert s.conflicts_for(s.mission_rows(101))==[]
+
+    assert list(s.confidence(s.mission_rows(101)))[1]['score_of_4']==3
+    (s.D/'independent-review').touch()
+    with patch.object(s,'ranked',return_value=[dict(provider='alias',model='SAME')]),patch.object(s,'mark_active'):
+        try: s.ask('review','reviewer',exclude_author='source/same')
+        except s.NoBackend: pass
+        else: raise AssertionError('author allowed')
+    (s.D/'independent-review').unlink()
+
+    synthesis=dict(summary='example',base='abc',actions=[dict(action='Improve tests',sources=['102.0'])],evidence={'102.0':report['evidence'][0]})
+    with s.db: s.db.execute('insert into syntheses values(101,?)',(json.dumps(synthesis),))
+    key=next(s.proposals(101))['key']
+    with patch.object(s,'lock'),patch.object(s,'mission_contexts',return_value=('abc',['{}'])):
+        s.propose(['101',key,'a.py'])
+        reject(lambda:s.propose(['101',key,'a.py']))
+        assert s.db.execute('select state from jobs where id=?',(next(s.proposals(101))['queued_job'],)).fetchone()[0]=='queued'
+
+    assert any(e['outcome']=='quote-mismatch #12' for e in s.mission_timeline(s.db,101))
+    assert 'timeline' in s.executive_summary()
+
+    assert next(s.mission_usage(101))['measured_output_tokens'] is None
+    with s.db: s.db.execute("insert into inference(job,role,output_tokens) values(102,'explorer',31)")
+    assert list(s.mission_usage(101))[1]['measured_output_tokens']==31
+
+    markdown='\n\n'.join(s.briefing_markdown(101))
+    assert '102.0 a.py' in markdown and '## Mission 103' in markdown and '    Improve tests' in markdown
+
+    with patch.object(s,'lock'),patch.object(s,'mission_contexts',return_value=('new',[json.dumps(evidence_data)]*3)):
+        s.schedule_repeat(101,'on')
+        with s.db: s.db.execute('update repeat_batches set due=0')
+        s.enqueue_repeats()
+        latest=s.db.execute('select latest from repeat_batches').fetchone()[0]
+        assert latest!=101
+        reject(lambda:list(s.mission_changes(latest)))
+        with s.db: s.db.execute("update jobs set state='report',result=? where id>=?",(json.dumps(report),latest))
+        assert list(s.mission_changes(latest))[0]['changed_files']==[]
+        s.schedule_repeat(101,'off')
+
+    assert s.research_backlog(101)==[]
+    synthesis['actions'].extend([dict(action='check',sources=['102.0']),dict(action='review',sources=['103.0'])])
+    with s.db: s.db.execute('update syntheses set body=? where batch=101',(json.dumps(synthesis),))
+    assert [r['priority'] for r in s.research_backlog(101)]==[2,3]
+    with patch.object(s,'conflicts_for',return_value=[dict(left='102.0',right='101.0')]):
+        assert s.research_backlog(101)[0]['stage']=='investigate'

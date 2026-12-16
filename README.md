@@ -475,3 +475,29 @@ Run `swarm missions diagnose 4` for job states and validation reasons. This read
 Run `swarm missions resume 4` to requeue only paused exploration jobs from that batch, then run eligible exploration work while preserving finished reports. Existing dependencies and resource checks still apply. The model may retry using numbered source lines when they fit the prompt budget. The worker copies each selected line from the pinned snapshot and verifies all quotes. A valid reference cannot establish whether the inference is correct.
 
 After all reports finish, use `swarm synthesize 4`. Avoid starting the launcher again for an existing batch.
+
+## Research reliability
+
+Explorers request numbered source lines immediately when the expanded snapshot fits. Large inputs retain the strict quote format.
+
+`swarm missions validation ID` counts explorer replies and recorded rejection reasons per model. Missing historical validation events do not prove success.
+
+`swarm missions check ID` requests a second opinion on each completed report from a different configured reviewer model. Results are cached by report digest. No independent route means no verdict. A model opinion still needs human review.
+
+`swarm missions expand JOB FILE ...` selects referenced files from your explicit list of nonsecret paths. It queues a separate follow-up batch at the original Git revision. Existing reports stay unchanged. Only regular, bounded text files are eligible.
+
+`swarm missions conflicts ID` runs a reviewer on bounded report excerpts and saves potential contradictions between different jobs. Each pair must cite both reports. An empty list means no conflict was flagged in the sample.
+
+`swarm missions confidence ID` gives one point each for verified quotes, multiple files, peer support and a completed conflict scan without a flag. Disputes or conflicts force zero. This measures review coverage, not probability. Research checks use the explorer as author even with independent code review enabled.
+
+`swarm missions proposals ID` previews untrusted action text and its stable key. After review use `swarm missions propose ID KEY FILE ...` with existing nonsecret paths. This queues planning once per proposal at an unchanged HEAD. Inspect the resulting plan before approval. No automatic edits or pushes.
+
+The Priorities tab shows the last 50 mission events in UTC. `swarm missions timeline ID` returns chronological metadata for one batch without prompts or replies. Restart the web service after upgrading.
+
+`swarm missions usage ID` aggregates timed explorer and peer reviewer calls including retries. Times are cumulative backend milliseconds, not wall time. Enable `swarm timing on` before future local runs for measured output tokens. Missing usage remains null. Batch-level synthesis and conflict scans are separate.
+
+`swarm missions export ID > report.md` writes Markdown to stdout. Use `umask 077` first. Reports include private source excerpts. Keep them local. Generated text is rendered as indented code blocks.
+
+`swarm missions repeat ID on` opts a completed batch into daily snapshots of the same paths at current HEAD on `swarm run`. Requires regular runs or the existing automation timer. Review paths for future secrets first. Unfinished runs block repeats. `swarm missions repeats` lists root and latest IDs. Use `swarm missions repeat ROOT off` to stop future batches. `swarm missions changes NEW_ID` compares evidence and summary text against the previous batch. Text differences can reflect model variability.
+
+`swarm manager backlog ID` ranks unqueued synthesis items by review readiness. Disputed or conflicting claims come first for investigation. Missing checks need review. The remaining items are planning candidates. Rank reflects evidence, not business impact. All items including factual observations require manual selection. No changes are queued by the manager backlog command.
