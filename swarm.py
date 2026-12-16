@@ -619,7 +619,9 @@ def run():
                                     where d.job=jobs.id and p.state not in ('report','completed'))
                     and (delays.due is null or delays.due<=?) order by jobs.id limit 100""",
                  (int(time.time()),)).fetchall()
-    if not candidates: return print('Queue idle')
+    if not candidates:
+        idle_quality()
+        return print('Queue idle')
     width=int((D/'parallel').read_text()) if (D/'parallel').exists() else 1
     chosen=distinct_jobs(candidates,width)
     if len(chosen)==1: return process_job(chosen[0])
@@ -2297,10 +2299,10 @@ def quality_score(role,raw):
                for k,v in expected.items()),len(expected)
 
 
-def quality(args):
+def quality(args,locked=False):
     check(len(args)==1 and args[0] in SPECIALISTS,'Choose a specialist')
     role=args[0]
-    lock()
+    if not locked: lock()
     for spec in routes(role):
         if spec.get('cloud'): continue
         try:
@@ -2618,6 +2620,32 @@ def timing(args):
         print(json.dumps(dict(row)))
 
 
+def idle_quality():
+    p=D/'quality-interval'
+    if not p.exists(): return
+    minutes=int(p.read_text())
+    row=db.execute("select count(*),max(unixepoch(at)) from events where role='sentinel'").fetchone()
+    if row[1] and time.time()-row[1]<minutes*60: return
+    role=SPECIALISTS[row[0]%len(SPECIALISTS)]
+    record('sentinel',role)
+    quality([role],locked=True)
+
+
+def sentinel(args):
+    p=D/'quality-interval'
+    if args:
+        lock()
+        check(len(args)==1,'Expected one interval')
+        if args[0]=='off': p.unlink(missing_ok=True)
+        else:
+            minutes=int(args[0])
+            check(15<=minutes<=10080,'Use 15 to 10080 minutes')
+            p.write_text(str(minutes))
+    print('Idle quality interval (minutes)',p.read_text() if p.exists() else 'off')
+    for row in db.execute("select at,role,backend,outcome from events where role like 'quality-%' order by id desc limit 50"):
+        print(json.dumps(dict(row)))
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -2655,6 +2683,7 @@ def main(args):
     if cmd=='watchpr': return watchpr(a)
     if cmd=='manager': return manager(a)
     if cmd=='timing': return timing(a)
+    if cmd=='sentinel': return sentinel(a)
     if cmd=='health': return health()
     if cmd=='adaptive': return adaptive(a)
     if cmd=='cloud': return cloud_command(a)
@@ -2797,6 +2826,7 @@ def main(args):
     print('watchpr REPO NUMBER [--propose FILE ...]')
     print('manager [on|off|briefing]')
     print('timing [on|off]')
+    print('sentinel [MINUTES|off]')
     print('automation status|pause|resume')
     print('web enable|allow REPO|status|token|disable')
     print('learn ID accept|reject "practice"')
