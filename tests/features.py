@@ -302,3 +302,11 @@ with tempfile.TemporaryDirectory() as home:
     assert [r['path'] for r in hits]==['a','b'] and hits[1]['related']==['aircraft']
     assert s.semantic_hits(docs,'unknown')==[]
 
+
+    left=dict(provider='gpu',model='one')
+    right=dict(provider='gpu',model='two')
+    with patch.object(s,'ratings',return_value=[dict(role='developer',backend='gpu/one',votes=3,score=.2),
+          dict(role='developer',backend='gpu/two',votes=3,score=.8)]):
+        assert s.learned_order('developer',[left,right])==[right,left]
+        assert s.learned_order('planner',[left,right])==[left,right]
+
