@@ -222,3 +222,15 @@ with tempfile.TemporaryDirectory() as home:
           [dict(head=ref,base=ref,state='open'),checks]]):
         assert s.pr_metadata('alx/demo','3')['failed']==['build']
 
+
+    with patch.object(s,'lock'),patch.object(s,'git',side_effect=fixture_git):
+        s.campaign(['create','follow','Inspect',home,'sample.py'])
+        s.enqueue_audits()
+        job=s.db.execute('select last_job from audits').fetchone()[0]
+        s.save(job,'report',result=json.dumps(dict(summary='sample',experiments=['Add a test'])))
+        s.manager_cycle()
+        s.manager_cycle()
+        plans=s.manager_summary()['plans_today_utc']
+        assert len(plans)==1 and plans[0]['source']==job
+        assert s.db.execute('select state from jobs where id=?',(plans[0]['job'],)).fetchone()[0]=='queued'
+

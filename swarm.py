@@ -609,6 +609,8 @@ def run():
             record('scheduler','deferred-'+','.join(reasons))
             return print('Queue deferred:',*reasons)
     enqueue_audits()
+    if (D/'manager-on').exists():
+        manager_cycle()
     candidates=db.execute("""select jobs.* from jobs left join delays on jobs.id=delays.job
                     where state in ('queued','approved','exploring')
                     and not exists (select 1 from dependencies d join jobs p on p.id=d.prerequisite
@@ -1434,6 +1436,10 @@ def web_app(token):
             abort(409,'Change refused or worker busy. Refresh and retry.')
         return redirect('/#'+tab,303)
 
+    @app.get('/daily')
+    def daily():
+        return jsonify(manager_summary())
+
     @app.get('/gpus')
     def gpu_data():
         return jsonify(gpu_rows())
@@ -1638,7 +1644,7 @@ LOGIN_HTML=WEB_STYLE+"""<h1>Swarm / Sign in</h1><form method="post"><label>Local
 <input name="token" type="password" required autofocus><p><button>Sign in</button></p></form>"""
 WEB_HTML=WEB_STYLE+"""<header><h1>Swarm <b>/</b> Operations</h1><small id="clock">Connecting…</small>
 <form action="/logout" method="post"><input type="hidden" name="csrf" value="{{csrf}}"><button>Sign out</button></form></header>
-<nav>{% for key,name in [('overview','Overview'),('process','Processes'),('jobs','Jobs'),('new','New task'),('deploy', 'Deployments'),('live', 'Backends'),('routing', 'Routing'),('automation', 'Automation'),('stats', 'Performance'),('compare', 'Compare'),('diagnostics','Diagnostics')] %}<a href="#{{key}}">{{name}}</a>{% endfor %}</nav>
+<nav>{% for key,name in [('overview','Overview'),('process','Processes'),('jobs','Jobs'),('new','New task'),('deploy', 'Deployments'),('live', 'Backends'),('routing', 'Routing'),('automation', 'Automation'),('stats', 'Performance'),('compare', 'Compare'),('daily', 'Daily briefing'),('diagnostics','Diagnostics')] %}<a href="#{{key}}">{{name}}</a>{% endfor %}</nav>
 <div id="warning"></div>
 <section id="overview"><div id="cards" class="row"></div><h2>Queue</h2><div id="counts" class="row"></div><h2>Services</h2><pre id="services"></pre></section>
 <section hidden id="process"><h2>Active worker and child processes</h2><div id="slots"></div><pre id="active"></pre><h2>Deferred jobs</h2><div class="scroll" id="wait"></div><h2>Recent activity · UTC</h2><div class="scroll" id="events"></div></section>
@@ -1680,6 +1686,7 @@ WEB_HTML=WEB_STYLE+"""<header><h1>Swarm <b>/</b> Operations</h1><small id="clock
 <select name="projects" multiple required>{% for path in roots %}<option value="{{path}}">{{path}}</option>{% endfor %}</select>
 <textarea name="question" required maxlength="2000" placeholder="How do these projects handle chart rendering?"></textarea>
 <button>Queue comparison</button></form></section>
+<section hidden id="daily"><h2>Daily briefing</h2><pre id="daily-report"></pre></section>
 <section hidden id="diagnostics"><h2>Shareable diagnostic summary</h2><p>Review before sharing. Excludes task text, project names, credentials, endpoint names and source files.</p>
 <button id="copy">Copy diagnostics</button><pre id="report"></pre></section>
 <script src="/app.js"></script>"""
@@ -1739,6 +1746,7 @@ async function refresh(){
   el('timer').textContent='Task timer · '+i.task_timer;
   if(!el('stats').hidden) table('perf',await get('/performance'),['role','backend','attempts','failed','success_pct','avg_ms','p95_ms','last_error']);
 
+  if(!el('daily').hidden) el('daily-report').textContent=JSON.stringify(await get('/daily'),null,2);
   el('report').textContent=JSON.stringify(i,null,2);
  }catch(e){el('warning').textContent='Dashboard disconnected. Retrying…'}
  finally{setTimeout(refresh,5000)}
@@ -2489,6 +2497,69 @@ def watchpr(args):
     print(job,'queued')
 
 
+db.execute('create table if not exists followups(source integer primary key,job integer,repo text,day text,unique(repo,day))')
+
+
+def manager_summary():
+    with contextlib.closing(sqlite3.connect(D/'queue.sqlite')) as con:
+        con.row_factory=sqlite3.Row
+        rows=[dict(r) for r in con.execute("""select id,repo,state from jobs where
+            state in ('review','awaiting-approval','inspect') or state like 'paused-%'
+            order by id desc limit 50""")]
+        for row in rows: row['repo']=Path(row['repo']).name
+        blocked=[dict(r) for r in con.execute("""select d.job,d.prerequisite,p.state from dependencies d
+            join jobs p on p.id=d.prerequisite join jobs j on j.id=d.job
+            where p.state not in ('report','completed') and j.state in ('queued','approved','exploring') limit 50""")]
+        summaries=[]
+        for job,body in con.execute("""select j.id,j.result from jobs j where j.state='report'
+            and exists(select 1 from events e where e.job=j.id and e.outcome='report'
+            and e.at>=datetime('now','-24 hours')) order by j.id desc limit 25"""):
+            with contextlib.suppress(ValueError,KeyError,TypeError):
+                summaries.append(dict(job=job,summary=json.loads(body)['summary'][:500]))
+        followups=[dict(r) for r in con.execute("select source,job from followups where day=date('now')")]
+        return dict(enabled=(D/'manager-on').exists(),attention=rows,waiting=blocked,
+                    reports_24h=summaries,plans_today_utc=followups)
+
+
+def manager_cycle():
+    today=time.strftime('%Y-%m-%d',time.gmtime())
+    for row in db.execute("""select j.* from audits a join campaigns c on a.id=c.audit
+            join jobs j on j.id=a.last_job where c.paused=0 and j.state='report'
+            and exists(select 1 from events e where e.job=j.id and e.outcome='report'
+                       and e.at>=datetime('now','-24 hours'))
+            and not exists(select 1 from followups f where f.source=j.id or (f.repo=j.repo and f.day=?))
+            order by j.id desc limit 20""",(today,)).fetchall():
+        try:
+            if git(row['repo'],'rev-parse','HEAD').strip()!=row['base']: continue
+            ctx=json.loads(row['context'])
+            experiment=json.loads(row['result'])['experiments'][0]
+            check(isinstance(experiment,str) and 1<=len(experiment.strip())<=1000,'Invalid proposal')
+            ctx['task']='Plan one small improvement within this campaign: '+ctx['task']
+            ctx['untrusted_research_suggestion']=experiment
+            ctx['source_job']=row['id']
+            content=json.dumps(ctx)
+            safe(content)
+        except (ValueError,OSError,sp.SubprocessError,KeyError,IndexError,TypeError):
+            continue
+        with db:
+            job=db.execute("insert into jobs(repo,base,state,context) values(?,?,'queued',?)",
+                           (row['repo'],row['base'],content)).lastrowid
+            db.execute('insert into followups values(?,?,?,?)',(row['id'],job,row['repo'],today))
+        record('manager','queued',job=job)
+    with tempfile.NamedTemporaryFile(mode='w',dir=D,delete=False) as out:
+        json.dump(manager_summary(),out,indent=2)
+    os.replace(out.name,D/('briefing-'+today+'.json'))
+
+
+def manager(args):
+    check(args in ([],['briefing'],['on'],['off']),'manager [briefing|on|off]')
+    if args in (['on'],['off']):
+        lock()
+        if args==['on']: (D/'manager-on').touch()
+        else: (D/'manager-on').unlink(missing_ok=True)
+    print(json.dumps(manager_summary(),indent=2))
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -2524,6 +2595,7 @@ def main(args):
     if cmd=='knowledge': return knowledge(a)
     if cmd=='onboard': return onboard(a)
     if cmd=='watchpr': return watchpr(a)
+    if cmd=='manager': return manager(a)
     if cmd=='health': return health()
     if cmd=='adaptive': return adaptive(a)
     if cmd=='cloud': return cloud_command(a)
@@ -2664,6 +2736,7 @@ def main(args):
     print('knowledge "query" [REPO ...]')
     print('onboard REPO [--register]')
     print('watchpr REPO NUMBER [--propose FILE ...]')
+    print('manager [on|off|briefing]')
     print('automation status|pause|resume')
     print('web enable|allow REPO|status|token|disable')
     print('learn ID accept|reject "practice"')

@@ -373,3 +373,9 @@ QA selects Python unittest for top-level Python modules, node --test for files e
 `watchpr REPO NUMBER [--propose FILE ...]`
 
 Poll the PR head once per invocation using GitHub check runs. For repeated inspection use watch -n 120 swarm watchpr REPO NUMBER. Supplying --propose with explicit committed files queues a plan once for a failing head with no pending checks. Requires a local checkout of the exact PR head. No automatic checkout, remote writes, raw CI logs or merges.
+
+### manager
+
+`manager [on|off|briefing]`
+
+Opt in with swarm manager on. Each swarm run considers fresh reports from active named campaigns at unchanged HEADs. It queues at most one plan per repository per UTC day from the first proposed experiment, subject to normal approval. The task timer must be running for unattended work. Daily JSON snapshots stay local in the worker directory and can include private summaries. The Daily briefing tab and swarm manager briefing provide a live view even when disabled. Turning it off leaves existing jobs intact.
