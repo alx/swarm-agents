@@ -202,3 +202,8 @@ with tempfile.TemporaryDirectory() as home:
     assert s.retrieve('Hugo charts',set())[0]['score']==2
     assert len(s.retrieve('charts',{'project-b'}))==1
 
+
+    project=s.inventory(['hugo.toml','package.json','test_data.py','nested/test_secret.py','.env'])
+    assert project['profiles']==['python','node','hugo']
+    assert 'nested/test_secret.py' not in project['suggestions']
+
