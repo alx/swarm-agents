@@ -3492,6 +3492,36 @@ def mission_usage(batch):
                    measured_replies=measured,measured_output_tokens=tokens)
 
 
+def briefing_markdown(batch):
+    def block(value):
+        return '\n'.join('    '+line for line in str(value).splitlines())
+    rows=mission_rows(batch)
+    data=synthesis_data(batch)
+    yield '# Research batch '+str(batch)
+    yield 'Private working notes. Verify claims before acting.'
+    yield block(data['base'])
+    yield '## Synthesis'
+    yield block(data['summary'])
+    for item in data['actions']:
+        yield block(item['action']+' ['+', '.join(item['sources'])+']')
+    yield '## Source references'
+    for ref,source in data['evidence'].items():
+        yield block(ref+' '+source['path']+'\n'+source['quote'])
+    for row,score in zip(rows,confidence(rows)):
+        report=json.loads(row['result'])
+        yield '## Mission '+str(row['id'])
+        yield block(json.loads(row['context'])['task'])
+        yield block(report['summary'])
+        for key in ('uncertainties','experiments'):
+            yield '### '+key.title()
+            for item in report[key]: yield block(item)
+        yield block(json.dumps(score))
+        if peer_result(row): yield block(json.dumps(peer_result(row),ensure_ascii=False))
+    yield '## Potential conflicts'
+    findings=conflicts_for(rows)
+    yield block('Unchecked' if findings is None else json.dumps(findings,ensure_ascii=False))
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -3542,6 +3572,7 @@ def main(args):
     if cmd=='missions' and len(a)>=4 and a[0]=='propose': return propose(a[1:])
     if cmd=='missions' and len(a)==2 and a[0]=='timeline': return print(json.dumps(mission_timeline(db,int(a[1])),indent=2))
     if cmd=='missions' and len(a)==2 and a[0]=='usage': return print(json.dumps(list(mission_usage(int(a[1]))),indent=2))
+    if cmd=='missions' and len(a)==2 and a[0]=='export': return print('\n\n'.join(briefing_markdown(int(a[1]))))
     if cmd=='missions': return missions(a)
     if cmd=='synthesize': return synthesize(a)
     if cmd=='architecture': return architecture(a)
