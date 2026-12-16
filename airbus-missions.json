@@ -1,0 +1,14 @@
+[
+  {
+    "task": "Data quality. Trace LFBO test candidate classification. Rank plausible false positives and false negatives from registration, callsign, missing observations and repeated flights. For each propose a falsifiable regression fixture and an evaluation metric. Distinguish evidence from assumptions. Never infer confirmed production from ADS-B.",
+    "files": ["config/classification_rules.yaml", "scripts/processing/classify_aircraft.py"]
+  },
+  {
+    "task": "Product research. Compare published indicators against industrial monitoring needs. Rank three genuinely missing indicators for a weekly analyst briefing. For each specify decision, calculation, required fields, coverage caveats and a low-cost validation experiment. Separate observed activity from inferred deliveries. Do not invent user demand.",
+    "files": ["README.md", "docs/industrial.md"]
+  },
+  {
+    "task": "Technical audit. Trace publishing and chart asset loading at /toulouse-airbus-tracker/ and /toulouse-airbus-monitoring/. Check base paths, homepage dependencies, data freshness, cache risks and performance. Rank risks, propose reproducible browser and build checks, and flag anything requiring omitted JavaScript or live inspection.",
+    "files": ["scripts/build_pages.py", "scripts/daily_update.sh", "site/hugo.toml", "site/layouts/baseof.html", "site/layouts/partials/scripts.html"]
+  }
+]

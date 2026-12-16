@@ -75,6 +75,11 @@ with tempfile.TemporaryDirectory() as h:
         assert client.post('/deployment',data=dict(csrf=csrf,action='rollback',confirm='ROLLBACK')).status_code==303
         assert command.call_args.args[0]==[str(work/'swarm'),'update','rollback']
     assert client.get('/daily').json['enabled'] is False
+    assert client.get('/graph').json==[]
+    with s.db: s.db.execute('insert into dependencies values(1,1)')
+    assert client.get('/graph').json[0][:2]==[1,1]
+    with s.db: s.db.execute('delete from dependencies')
+    assert client.get('/executive').json['counts']['queued']==1
     s.lock()
     s.mark_active('qa')
     status=client.get('/status').json

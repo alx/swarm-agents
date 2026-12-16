@@ -377,3 +377,93 @@ Poll the PR head once per invocation using GitHub check runs. For repeated inspe
 `manager [on|off|briefing]`
 
 Opt in with swarm manager on. Each swarm run considers fresh reports from active named campaigns at unchanged HEADs. It queues at most one plan per repository per UTC day from the first proposed experiment, subject to normal approval. The task timer must be running for unattended work. Daily JSON snapshots stay local in the worker directory and can include private summaries. The Daily briefing tab and swarm manager briefing provide a live view even when disabled. Turning it off leaves existing jobs intact.
+
+### timing
+
+`timing [on|off]`
+
+Enable for local routes supporting Pi JSON mode. First text measures wall time from Pi launch to its first visible text delta. Output tokens per second uses reported output divided by full process duration, including prompt processing. Missing fields remain null. Cloud accounting remains separate.
+
+### sentinel
+
+`sentinel [MINUTES|off]`
+
+On idle swarm run invocations, test one rotating local role after the selected interval. Requires periodic runs for unattended operation. Off by default. Scores are synthetic fixtures and never trigger a model change.
+
+### identity
+
+`identity [create ROLE NAME "style" | use ROLE NAME | reset ROLE]`
+
+Named identities persist across CLI invocations and layer on top of existing specialist guidelines. One active personality per role. No identity gets tool access or extra permissions.
+
+### transcripts
+
+`transcripts [on|off|clear]`
+
+Opt in only for trusted projects. The dashboard polls completed text replies, including council critiques. No prompt or hidden reasoning fields are captured. Responses can contain private code. Up to 500 replies of 8,000 characters are stored locally. Turning off recording preserves history until clear.
+
+### brainstorm
+
+`brainstorm "question" | brainstorm show ID`
+
+Two distinct local explorer models each propose an idea, then critique the other suggestion. Four calls per session. The report stays local and creates no actionable jobs.
+
+### missions
+
+`missions start|daily REPO MANIFEST | missions run|show ID`
+
+Use absolute paths. Start prints a batch ID after validating all committed inputs at one revision. Run processes only its eligible exploration jobs in parallel waves, including within one repository. Show prints each report. Daily instead registers recurring read-only audits for normal queue runs using fresh commits. It never schedules implementation. The bundled airbus-missions.json covers classification, product research and site deployment.
+
+### synthesize
+
+`synthesize BATCH [show]`
+
+After all batch reports complete, synthesize their summaries and up to three excerpts each. Source IDs combine job ID and zero-based evidence index. Quotes are checked against the pinned files. Citation validity does not establish that a conclusion is correct. Use show to read the last successful synthesis without invoking a model.
+
+### architecture
+
+`architecture REPO`
+
+Summarize eligible files by top-level component. Show inferred Python and JS/TS import edges for committed files up to 96 KB. Dynamic imports, external packages, aliases and generated code may be omitted. No project code runs.
+
+### index
+
+`index REPO [find "terms"|clear]`
+
+Index selected committed files on demand. Only changed blobs are read on subsequent runs. Search uses the last index until refreshed. Paths, Git IDs and word counts can contain private information. Use clear to remove them from the active database.
+
+### semantic
+
+`semantic REPO "query"`
+
+Distributional search expands literal matches through terms shared with neighboring files in this repository. No external API or downloaded embeddings. Unseen vocabulary cannot be inferred. The output shows direct and related words so you can inspect why files ranked.
+
+### scores
+
+`scores [JOB ROLE good|bad | on | off]`
+
+Rate the latest successful response for a job and role. Re-rating updates that response. The smoothed positive fraction adds one positive and one negative prior. Enabling learning reorders only local models with three or more human votes for the role. Cloud and unmeasured slots remain fixed.
+
+### delegate
+
+`delegate [ROUTINE_ALIAS COMPLEX_ALIAS | off | inspect JOB]`
+
+Optional example: swarm delegate fami primary. An 18,000-byte prompt, four files or designated risk terms classify work as complex. Inspection uses the saved context; the actual request includes instructions. Policy takes precedence over learned ranking but only among eligible local choices. Disable to restore role ranking.
+
+### backlog
+
+`backlog [on|off|JOB WEIGHT]`
+
+Preview eligible work in recommended order, even while disabled. One point per hour since the earliest job event, ten for approval, three per dependent up to fifteen, plus a manual weight. Enable to schedule by score. Disabled keeps FIFO. The current top 100 are considered per invocation.
+
+### priorities
+
+`priorities`
+
+The Priorities tab recommends actions from job states, node health, outstanding reports and eligible work. Run swarm priorities for the same local summary. It never invokes a model or schedules edits.
+
+### Toulouse research quick start
+
+From the updated swarm-agents checkout, run bash airbus-research.sh ~/toulouse-airbus-tracker. Supply the actual repository root if different. The launcher submits three independent questions from airbus-missions.json with fixed committed files, then runs this batch only. It never starts recurring jobs or invokes deployment scripts. Use swarm missions show ID for results and swarm synthesize ID for an optional fourth inference. To avoid duplicates, resume an existing batch with swarm missions run ID. For a paused job inspect swarm show JOB and correct the problem before swarm retry JOB.
+
+The three questions use the same local HEAD. They cover classification errors, missing indicators, and deployment or chart risks. This is snapshot research, without live ADS-B ingestion, user interviews or browser measurements. Only selected evidence is supplied. Inspect the explorer order before running on private data. No paid provider is added by this release.

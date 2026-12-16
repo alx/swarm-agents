@@ -234,3 +234,95 @@ with tempfile.TemporaryDirectory() as home:
         assert len(plans)==1 and plans[0]['source']==job
         assert s.db.execute('select state from jobs where id=?',(plans[0]['job'],)).fetchone()[0]=='queued'
 
+
+    events=[dict(type='message_update',assistantMessageEvent=dict(type='text_delta',delta='a')),
+            dict(type='message_end',message=dict(role='assistant',usage=dict(output=3),content=[dict(type='text',text='abc')]))]
+    with patch.object(s.time,'monotonic',return_value=1.5):
+        assert s.read_stream(map(json.dumps,events),1)==('abc',500,3)
+    reject(lambda:s.read_stream([],1))
+
+
+    (s.D/'quality-interval').write_text('60')
+    with patch.object(s,'quality') as quality:
+        s.idle_quality()
+        s.idle_quality()
+        quality.assert_called_once_with(['planner'],locked=True)
+    (s.D/'quality-interval').unlink()
+
+
+    with patch.object(s,'lock'):
+        s.identity(['create','explorer','Scout','Question inference assumptions'])
+        s.identity(['use','explorer','Scout'])
+        assert 'Scout' in s.specialize('explorer','question')
+        reject(lambda:s.identity(['use','explorer','Missing']))
+        assert 'Scout' in s.specialize('explorer','question')
+        s.identity(['reset','explorer'])
+
+
+    s.active_job=1
+    s.transcript('planner','demo','invisible')
+    assert not s.db.execute('select * from messages').fetchall()
+    (s.D/'transcripts').touch()
+    s.transcript('planner','demo','api_key=example')
+    assert 'omitted' in s.db.execute('select body from messages').fetchone()[0]
+    s.active_job=None
+
+
+    with patch.object(s,'backend',return_value='{"idea":"count","experiment":"sample"}'):
+        assert s.workshop_round(route,'Question')['experiment']=='sample'
+    with patch.object(s,'backend',return_value='{}'):
+        reject(lambda:s.workshop_round(route,'Question'))
+
+
+    with patch.object(s,'git',side_effect=fixture_git):
+        _,items=s.mission_contexts(Path(home),[dict(task='Test',files=['x.py'])])
+        assert json.loads(items[0])['files']=={'x.py':'abc'}
+        reject(lambda:s.mission_contexts(Path(home),[dict(task='Test',files=['../x'])]))
+
+
+    fixture=dict(state='report',id=10,base='sha',context=ctx,result=json.dumps(dict(summary='sample',evidence=[dict(path='a.py',quote='foo')])))
+    fixture['context']=json.dumps(dict(files={'a.py':'foo'}))
+    with patch.object(s,'mission_rows',return_value=[fixture]),patch.object(s,'lock'),patch.object(s,'ask',return_value='{"summary":"report","actions":[{"action":"test","sources":["99.0"]}]}'):
+        reject(lambda:s.synthesize(['10']))
+
+
+    assert s.imports_for('lib/a.py','from . import b',{'lib/b.py'})==['lib/b.py']
+    assert s.imports_for('web/a.ts','import x from "./b"',{'web/b.ts'})==['web/b.ts']
+
+
+    with patch.object(s,'source_text_blob',return_value='Industrial flow') as blob:
+        assert s.refresh_index(home,'1',{'a.py':'aaa'})['changed']==1
+        assert s.refresh_index(home,'2',{'a.py':'aaa'})['reused']==1
+        assert s.refresh_index(home,'3',{})['deleted']==1
+        blob.assert_called_once()
+
+
+    docs={'a':{'flight':4,'aircraft':2},'b':{'aircraft':2,'takeoff':2},'c':{'vendor':1}}
+    hits=s.semantic_hits(docs,'flight')
+    assert [r['path'] for r in hits]==['a','b'] and hits[1]['related']==['aircraft']
+    assert s.semantic_hits(docs,'unknown')==[]
+
+
+    left=dict(provider='gpu',model='one')
+    right=dict(provider='gpu',model='two')
+    with patch.object(s,'ratings',return_value=[dict(role='developer',backend='gpu/one',votes=3,score=.2),
+          dict(role='developer',backend='gpu/two',votes=3,score=.8)]):
+        assert s.learned_order('developer',[left,right])==[right,left]
+        assert s.learned_order('planner',[left,right])==[left,right]
+
+
+    assert s.complexity({'task':'fix concurrency bug'},'small')=='complex'
+    assert s.complexity({},'small')=='routine'
+    assert s.delegate_order('complex',[left,right],{'complex':'gpu/two'})==[right,left]
+
+
+    with s.db:
+        s.db.execute('insert into priority values(2,20)')
+        s.db.execute('insert into dependencies values(2,3)')
+    assert 2 not in [r['id'] for r in s.eligible_backlog(s.db)]
+    with s.db: s.db.execute('delete from dependencies where job=2')
+    assert s.eligible_backlog(s.db)[0]['id']==2
+
+
+    assert 'ranking' in s.executive_summary()
+
