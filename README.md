@@ -449,3 +449,9 @@ Rate the latest successful response for a job and role. Re-rating updates that r
 `delegate [ROUTINE_ALIAS COMPLEX_ALIAS | off | inspect JOB]`
 
 Optional example: swarm delegate fami primary. An 18,000-byte prompt, four files or designated risk terms classify work as complex. Inspection uses the saved context; the actual request includes instructions. Policy takes precedence over learned ranking but only among eligible local choices. Disable to restore role ranking.
+
+### backlog
+
+`backlog [on|off|JOB WEIGHT]`
+
+Preview eligible work in recommended order, even while disabled. One point per hour since the earliest job event, ten for approval, three per dependent up to fifteen, plus a manual weight. Enable to schedule by score. Disabled keeps FIFO. The current top 100 are considered per invocation.
