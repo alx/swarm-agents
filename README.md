@@ -352,3 +352,9 @@ The first two distinct local reviewer models vote and, on disagreement, each rec
 `knowledge "query" [REPO ...]`
 
 Search up to 2,000 notes and 500 report summaries, ranked by distinct matching terms. Returns at most ten local excerpts. No source context is copied to another project or provider automatically.
+
+### onboard
+
+`onboard REPO [--register]`
+
+Preview the committed file inventory, detected stacks and suggested context. Append --register only for trusted projects you want available to the dashboard. Review suggestions before sending them to any model.

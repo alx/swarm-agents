@@ -2368,6 +2368,32 @@ def knowledge(args):
     print(json.dumps(retrieve(args[0],{str(Path(p).resolve()) for p in args[1:]}),indent=2))
 
 
+def inventory(paths):
+    names=set(paths)
+    qa=[]
+    if any(n.endswith('.py') for n in names): qa.append('python')
+    if 'package.json' in names or any(n.endswith(('.mjs','.js','.cjs')) for n in names): qa.append('node')
+    if names.intersection(HUGO_CONFIG): qa.append('hugo')
+    suggestions=sorted((n for n in names if allowed_path(n) and not n.startswith('.') and
+                        (n in HUGO_CONFIG or n in ('README.md','package.json','pyproject.toml') or
+                         Path(n).name.startswith('test_') or n.endswith('.test.js'))),
+                       key=lambda n:(n.count('/'),n))
+    return dict(tracked=len(names),profiles=qa,suggestions=suggestions[:12])
+
+
+HUGO_CONFIG=('hugo.toml','hugo.yaml','hugo.yml','hugo.json','config.toml')
+
+
+def onboard(args):
+    check(len(args)==1 or (len(args)==2 and args[1]=='--register'),'onboard REPO [--register]')
+    repo=Path(args[0]).resolve(strict=True)
+    check(Path(git(repo,'rev-parse','--show-toplevel').strip()).resolve()==repo,'Use repo root')
+    sha=git(repo,'rev-parse','HEAD').strip()
+    result=inventory(git(repo,'ls-tree','-rz','--name-only',sha).rstrip('\0').split('\0'))
+    print(json.dumps(dict(result,revision=sha,registered=str(repo) in web_projects()),indent=2))
+    if len(args)==2: web_command(['allow',str(repo)])
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -2401,6 +2427,7 @@ def main(args):
     if cmd=='depends': return depends(a)
     if cmd=='council': return council(a)
     if cmd=='knowledge': return knowledge(a)
+    if cmd=='onboard': return onboard(a)
     if cmd=='health': return health()
     if cmd=='adaptive': return adaptive(a)
     if cmd=='cloud': return cloud_command(a)
@@ -2539,6 +2566,7 @@ def main(args):
     print('depends [JOB [PREREQUISITE ... | clear | complete]]')
     print('council ID [show]')
     print('knowledge "query" [REPO ...]')
+    print('onboard REPO [--register]')
     print('automation status|pause|resume')
     print('web enable|allow REPO|status|token|disable')
     print('learn ID accept|reject "practice"')
