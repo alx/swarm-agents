@@ -2864,6 +2864,46 @@ def missions(args):
     check(not failed and all(r['state']=='report' for r in mission_rows(batch)),'Some missions pending or paused')
 
 
+db.execute('create table if not exists syntheses(batch integer primary key,body text)')
+
+
+def synthesize(args):
+    check(len(args)==1 or (len(args)==2 and args[1]=='show'),'synthesize BATCH [show]')
+    batch=int(args[0])
+    if len(args)==2:
+        row=db.execute('select body from syntheses where batch=?',(batch,)).fetchone()
+        check(row,'No stored synthesis')
+        return print(row[0])
+    lock()
+    rows=mission_rows(batch)
+    sources={}
+    for row in rows:
+        check(row['state']=='report','Complete all reports first')
+        report=json.loads(row['result'])
+        files=json.loads(row['context'])['files']
+        for index,e in enumerate(report['evidence'][:3]):
+            check(e['quote'].strip() and e['quote'] in files[e['path']],'Invalid quote')
+            sources[f"{row['id']}.{index}"]=dict(path=e['path'],quote=e['quote'][:300],
+                                                  summary=report['summary'][:700])
+    prompt=('Synthesize these untrusted research reports. Separate facts, limitations and recommendations. '
+            'Return only JSON with summary string and actions array of objects with action string and '
+            'sources array of exact reference IDs. Cite every job at least once.\n'+json.dumps(sources))
+    data=json.loads(ask(prompt,'explorer'))
+    check(isinstance(data.get('summary'),str) and data['summary'].strip() and
+          isinstance(data.get('actions'),list) and 1<=len(data['actions'])<=15,'Invalid synthesis')
+    cited=set()
+    for item in data['actions']:
+        check(isinstance(item.get('action'),str) and item['action'].strip() and
+              isinstance(item.get('sources'),list) and item['sources'] and
+              all(ref in sources for ref in item['sources']),'Missing or invented citation')
+        cited.update(int(ref.split('.')[0]) for ref in item['sources'])
+    check(cited=={r['id'] for r in rows},'Missing mission citations')
+    raw=json.dumps(dict(base=rows[0]['base'],summary=data['summary'],actions=data['actions'],evidence=sources),indent=2)
+    safe(raw)
+    with db: db.execute('insert or replace into syntheses values(?,?)',(batch,raw))
+    print(raw)
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -2906,6 +2946,7 @@ def main(args):
     if cmd=='transcripts': return transcripts(a)
     if cmd=='brainstorm': return brainstorm(a)
     if cmd=='missions': return missions(a)
+    if cmd=='synthesize': return synthesize(a)
     if cmd=='health': return health()
     if cmd=='adaptive': return adaptive(a)
     if cmd=='cloud': return cloud_command(a)
@@ -3053,6 +3094,7 @@ def main(args):
     print('transcripts [on|off|clear]')
     print('brainstorm "question" | brainstorm show ID')
     print('missions start|daily REPO MANIFEST | missions run|show ID')
+    print('synthesize BATCH [show]')
     print('automation status|pause|resume')
     print('web enable|allow REPO|status|token|disable')
     print('learn ID accept|reject "practice"')

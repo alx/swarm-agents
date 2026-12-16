@@ -413,3 +413,9 @@ Two distinct local explorer models each propose an idea, then critique the other
 `missions start|daily REPO MANIFEST | missions run|show ID`
 
 Use absolute paths. Start prints a batch ID after validating all committed inputs at one revision. Run processes only its eligible exploration jobs in parallel waves, including within one repository. Show prints each report. Daily instead registers recurring read-only audits for normal queue runs using fresh commits. It never schedules implementation. The bundled airbus-missions.json covers classification, product research and site deployment.
+
+### synthesize
+
+`synthesize BATCH [show]`
+
+After all batch reports complete, synthesize their summaries and up to three excerpts each. Source IDs combine job ID and zero-based evidence index. Quotes are checked against the pinned files. Citation validity does not establish that a conclusion is correct. Use show to read the last successful synthesis without invoking a model.

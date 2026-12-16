@@ -279,3 +279,9 @@ with tempfile.TemporaryDirectory() as home:
         assert json.loads(items[0])['files']=={'x.py':'abc'}
         reject(lambda:s.mission_contexts(Path(home),[dict(task='Test',files=['../x'])]))
 
+
+    fixture=dict(state='report',id=10,base='sha',context=ctx,result=json.dumps(dict(summary='sample',evidence=[dict(path='a.py',quote='foo')])))
+    fixture['context']=json.dumps(dict(files={'a.py':'foo'}))
+    with patch.object(s,'mission_rows',return_value=[fixture]),patch.object(s,'lock'),patch.object(s,'ask',return_value='{"summary":"report","actions":[{"action":"test","sources":["99.0"]}]}'):
+        reject(lambda:s.synthesize(['10']))
+
