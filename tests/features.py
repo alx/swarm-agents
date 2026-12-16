@@ -452,3 +452,12 @@ with tempfile.TemporaryDirectory() as home:
     fixture_claim=dict(id=500,result=json.dumps(dict(report,summary='V1.2 works. F-W is moderate; confidence is possible.')))
     assert len(list(s.claim_rows(fixture_claim)))==4
     assert len({c['key'] for c in s.batch_claims(101)})==6
+
+    one=next(s.claim_rows(s.mission_job(102)))
+    opinion=dict(key=one['key'],verdict='supported',reason='present',path='a.py',quote='real line')
+    reject(lambda:s.check_opinions([one],[dict(opinion,quote='invented')],evidence_data['files']))
+    s.record('explorer','response','A/original',job=102)
+    with patch.object(s,'ask',return_value=json.dumps([opinion])) as call:
+        s.assess_group(s.mission_job(102),[one])
+        assert call.call_args.kwargs['review_row']['complete']
+        assert s.claim_result(one)['verdict']=='supported'
