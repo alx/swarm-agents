@@ -249,3 +249,12 @@ with tempfile.TemporaryDirectory() as home:
         quality.assert_called_once_with(['planner'],locked=True)
     (s.D/'quality-interval').unlink()
 
+
+    with patch.object(s,'lock'):
+        s.identity(['create','explorer','Scout','Question inference assumptions'])
+        s.identity(['use','explorer','Scout'])
+        assert 'Scout' in s.specialize('explorer','question')
+        reject(lambda:s.identity(['use','explorer','Missing']))
+        assert 'Scout' in s.specialize('explorer','question')
+        s.identity(['reset','explorer'])
+

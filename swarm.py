@@ -1854,6 +1854,9 @@ SPECIALISTS=('planner','developer','explorer','reviewer','repair')
 
 
 def specialize(role,prompt):
+    persona=db.execute('select name,style from identities where role=? and active=1',(role,)).fetchone()
+    if persona:
+        prompt='Agent '+persona[0]+'. Guidance subject to task and output schema: '+persona[1]+'\\n'+prompt
     path=D/('specialist-'+role)
     if not path.exists(): return prompt
     return ('Role guidance, subject to the required response format and task constraints:\n'
@@ -2646,6 +2649,28 @@ def sentinel(args):
         print(json.dumps(dict(row)))
 
 
+db.execute('create table if not exists identities(role text,name text,style text,active integer default 0,primary key(role,name))')
+
+
+def identity(args):
+    if args:
+        lock()
+        check(len(args)>=2 and args[1] in SPECIALISTS,'Select a role')
+        action,role,*rest=args
+        with db:
+            if action=='create':
+                check(len(rest)==2 and re.fullmatch('[A-Za-z0-9_-]{1,48}',rest[0]) and
+                      1<=len(rest[1].strip())<=800,'Expected name and short style')
+                safe(rest[1])
+                db.execute('insert into identities(role,name,style) values(?,?,?) on conflict(role,name) do update set style=excluded.style',(role,*rest))
+            else:
+                check((action=='use' and len(rest)==1) or (action=='reset' and not rest),'Unknown operation')
+                db.execute('update identities set active=0 where role=?',(role,))
+                if rest:
+                    check(db.execute('update identities set active=1 where role=? and name=?',(role,rest[0])).rowcount,'Unknown identity')
+    for row in db.execute('select * from identities order by role,name'): print(json.dumps(dict(row)))
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -2684,6 +2709,7 @@ def main(args):
     if cmd=='manager': return manager(a)
     if cmd=='timing': return timing(a)
     if cmd=='sentinel': return sentinel(a)
+    if cmd=='identity': return identity(a)
     if cmd=='health': return health()
     if cmd=='adaptive': return adaptive(a)
     if cmd=='cloud': return cloud_command(a)
@@ -2827,6 +2853,7 @@ def main(args):
     print('manager [on|off|briefing]')
     print('timing [on|off]')
     print('sentinel [MINUTES|off]')
+    print('identity [create ROLE NAME "style" | use ROLE NAME | reset ROLE]')
     print('automation status|pause|resume')
     print('web enable|allow REPO|status|token|disable')
     print('learn ID accept|reject "practice"')
