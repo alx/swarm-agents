@@ -483,3 +483,5 @@ Explorers request numbered source lines immediately when the expanded snapshot f
 `swarm missions validation ID` counts explorer replies and recorded rejection reasons per model. Missing historical validation events do not prove success.
 
 `swarm missions check ID` requests a second opinion on each completed report from a different configured reviewer model. Results are cached by report digest. No independent route means no verdict. A model opinion still needs human review.
+
+`swarm missions expand JOB FILE ...` selects referenced files from your explicit list of nonsecret paths. It queues a separate follow-up batch at the original Git revision. Existing reports stay unchanged. Only regular, bounded text files are eligible.

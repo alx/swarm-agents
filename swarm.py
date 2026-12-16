@@ -2860,9 +2860,9 @@ def brainstorm(args):
 db.execute('create table if not exists missions(batch integer,job integer primary key)')
 
 
-def mission_contexts(repo,manifest):
+def mission_contexts(repo,manifest,revision=None):
     check(Path(git(repo,'rev-parse','--show-toplevel').strip()).resolve()==repo,'Use a repository root')
-    sha=git(repo,'rev-parse','HEAD').strip()
+    sha=revision or git(repo,'rev-parse','HEAD').strip()
     check(isinstance(manifest,list) and 1<=len(manifest)<=12,'Expected 1 to 12 missions')
     contexts=[]
     for mission in manifest:
@@ -3355,6 +3355,29 @@ def check_batch(batch):
         print(row['id'],json.dumps(peer_check(row)))
 
 
+def referenced_paths(report,paths,known):
+    text=' '.join(report['uncertainties']+report['experiments']+[report['summary']])
+    return [p for p in dict.fromkeys(paths) if p not in known and allowed_path(p) and
+            re.search(r'(?<![\w.-])'+re.escape(Path(p).name)+r'(?![\w.-])',text)]
+
+
+def expand_evidence(args):
+    lock()
+    row=db.execute("select j.* from missions m join jobs j on j.id=m.job where job=? and state='report'",(int(args[0]),)).fetchone()
+    check(row,'Expected a completed mission job')
+    data=json.loads(row['context'])
+    paths=referenced_paths(json.loads(row['result']),args[1:],data['files'])
+    check(paths,'No missing references matched your supplied paths')
+    question='Reassess with added evidence from '+', '.join(paths)+'. '+data['task']
+    manifest=[dict(task=question,files=list(data['files'])+paths)]
+    sha,items=mission_contexts(Path(row['repo']),manifest,row['base'])
+    with db:
+        i=db.execute("insert into jobs(repo,base,state,context) values(?,?,'exploring',?)",
+                     (row['repo'],sha,items[0])).lastrowid
+        db.execute('insert into missions values(?,?)',(i,i))
+    print('Follow-up batch',i,'added',*paths)
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -3398,6 +3421,7 @@ def main(args):
     if cmd=='brainstorm': return brainstorm(a)
     if len(a)==2 and cmd=='missions' and a[0]=='validation': return print(json.dumps(validation_counts(int(a[1])),indent=2))
     if cmd=='missions' and len(a)==2 and a[0]=='check': return check_batch(int(a[1]))
+    if cmd=='missions' and len(a)>=3 and a[0]=='expand': return expand_evidence(a[1:])
     if cmd=='missions': return missions(a)
     if cmd=='synthesize': return synthesize(a)
     if cmd=='architecture': return architecture(a)

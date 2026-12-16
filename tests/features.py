@@ -360,3 +360,5 @@ with tempfile.TemporaryDirectory() as home:
         assert review.call_args.kwargs['exclude_author']=='A'
         assert s.peer_check(s.mission_rows(101)[1])['backend']=='B/model'
         assert review.call_count==1
+
+    assert s.referenced_paths(dict(report,uncertainties=['Missing site.js and auth.json']),['js/site.js','auth.json','other.js'],{})==['js/site.js']
