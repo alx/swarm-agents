@@ -2904,6 +2904,68 @@ def synthesize(args):
     print(raw)
 
 
+def source_tree(repo):
+    repo=Path(repo).resolve(strict=True)
+    check(Path(git(repo,'rev-parse','--show-toplevel').strip()).resolve()==repo,'Use repo root')
+    sha=git(repo,'rev-parse','HEAD').strip()
+    selected={}
+    for raw in git(repo,'ls-tree','-rlz',sha).split('\0'):
+        if not raw: continue
+        meta,name=raw.split('\t',1)
+        mode,kind,oid,size=meta.split()
+        if (mode.startswith('100') and int(size)<=96000 and allowed_path(name)
+            and Path(name).suffix.lower() in ('.py','.js','.jsx','.ts','.tsx','.md','.rs','.html','.yaml','.toml','.go','.sh')
+            and not any(p.startswith('.') or p in ('vendor','node_modules','dist','build','public') for p in name.split('/'))):
+            selected[name]=oid
+    check(len(selected)<=4000,'Over 4000 eligible files')
+    return repo,sha,selected
+
+
+def source_text_blob(repo,oid):
+    try:
+        body=git(repo,'cat-file','blob',oid)
+        for pos in range(0,len(body),8000): safe(body[max(0,pos-256):pos+8000])
+        return body if '\0' not in body else ''
+    except (ValueError,UnicodeError): return ''
+
+
+def imports_for(name,body,names):
+    import ast,posixpath
+    targets=set()
+    if name.endswith('.py'):
+        try: tree=ast.parse(body)
+        except (SyntaxError,ValueError): return []
+        for obj in ast.walk(tree):
+            if isinstance(obj,ast.Import):
+                targets.update(x.name.replace('.','/') for x in obj.names)
+            if isinstance(obj,ast.ImportFrom):
+                root=posixpath.dirname(name) if obj.level else ''
+                for _ in range(max(0,obj.level-1)): root=posixpath.dirname(root)
+                path=posixpath.join(root,(obj.module or '').replace('.','/'))
+                targets.add(path)
+                targets.update(posixpath.join(path,x.name) for x in obj.names)
+        suffixes=['.py','/__init__.py']
+    else:
+        for dep in re.findall(r"""(?:from\s+|import\s+|require\(\s*)['"](\.[^'"]+)['"]""",body):
+            targets.add(posixpath.normpath(posixpath.join(posixpath.dirname(name),dep)))
+        suffixes=['','.js','.jsx','.ts','.tsx','/index.js','/index.ts']
+    return sorted({t+s for t in targets for s in suffixes if t+s in names and t+s!=name})
+
+
+def architecture(args):
+    check(len(args)==1,'architecture REPO')
+    repo,sha,names=source_tree(args[0])
+    groups={}
+    edges={}
+    for name,oid in names.items():
+        group=name.partition('/')[0] if '/' in name else '.'
+        groups[group]=groups.get(group,0)+1
+        if name.endswith(('.py','.js','.ts','.tsx','.jsx')):
+            text=source_text_blob(repo,oid)
+            edges[name]=dict(lines=len(text.splitlines()),imports=imports_for(name,text,names))
+    print(json.dumps(dict(commit=sha,components=groups,modules=edges),indent=2))
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -2947,6 +3009,7 @@ def main(args):
     if cmd=='brainstorm': return brainstorm(a)
     if cmd=='missions': return missions(a)
     if cmd=='synthesize': return synthesize(a)
+    if cmd=='architecture': return architecture(a)
     if cmd=='health': return health()
     if cmd=='adaptive': return adaptive(a)
     if cmd=='cloud': return cloud_command(a)
@@ -3095,6 +3158,7 @@ def main(args):
     print('brainstorm "question" | brainstorm show ID')
     print('missions start|daily REPO MANIFEST | missions run|show ID')
     print('synthesize BATCH [show]')
+    print('architecture REPO')
     print('automation status|pause|resume')
     print('web enable|allow REPO|status|token|disable')
     print('learn ID accept|reject "practice"')
