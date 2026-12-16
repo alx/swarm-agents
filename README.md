@@ -383,3 +383,9 @@ Opt in with swarm manager on. Each swarm run considers fresh reports from active
 `timing [on|off]`
 
 Enable for local routes supporting Pi JSON mode. First text measures wall time from Pi launch to its first visible text delta. Output tokens per second uses reported output divided by full process duration, including prompt processing. Missing fields remain null. Cloud accounting remains separate.
+
+### sentinel
+
+`sentinel [MINUTES|off]`
+
+On idle swarm run invocations, test one rotating local role after the selected interval. Requires periodic runs for unattended operation. Off by default. Scores are synthetic fixtures and never trigger a model change.

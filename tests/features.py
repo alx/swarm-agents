@@ -241,3 +241,11 @@ with tempfile.TemporaryDirectory() as home:
         assert s.read_stream(map(json.dumps,events),1)==('abc',500,3)
     reject(lambda:s.read_stream([],1))
 
+
+    (s.D/'quality-interval').write_text('60')
+    with patch.object(s,'quality') as quality:
+        s.idle_quality()
+        s.idle_quality()
+        quality.assert_called_once_with(['planner'],locked=True)
+    (s.D/'quality-interval').unlink()
+
