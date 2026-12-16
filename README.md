@@ -358,3 +358,12 @@ Search up to 2,000 notes and 500 report summaries, ranked by distinct matching t
 `onboard REPO [--register]`
 
 Preview the committed file inventory, detected stacks and suggested context. Append --register only for trusted projects you want available to the dashboard. Review suggestions before sending them to any model.
+
+QA selects Python unittest for top-level Python modules, node --test for files ending in .test.js or .spec.js (also cjs/mjs), or Hugo for selected site configs. Include the required layouts and inputs. A Hugo build must produce index.html. Dependencies must already be available offline. Prepare local images once:
+
+    docker pull node:22-slim
+    docker build -t lamai-hugo:local - <<'EOF'
+    FROM debian:trixie-slim
+    RUN apt-get update && apt-get install -y --no-install-recommends hugo tar
+    EOF
+

@@ -207,3 +207,11 @@ with tempfile.TemporaryDirectory() as home:
     assert project['profiles']==['python','node','hugo']
     assert 'nested/test_secret.py' not in project['suggestions']
 
+
+    with patch.object(s.sp,'run',return_value=subprocess.CompletedProcess([],0,b'ok')) as docker:
+        s.run_tests(None,{'calc.test.js':'test()'})
+        cmd=docker.call_args.args[0]
+        assert '--network=none' in cmd and '--read-only' in cmd and './calc.test.js' in cmd
+        s.run_tests(None,{'hugo.toml':'','layouts/index.html':'hello'})
+        assert 'lamai-hugo:local' in docker.call_args.args[0]
+        reject(lambda:s.web_qa({'../calc.test.js':'test()'},False))

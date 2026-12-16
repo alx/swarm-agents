@@ -696,7 +696,8 @@ def repair_candidate(job, files, findings):
     candidate = files.copy()
     for edit in edits:
         name, old, new = edit['path'], edit['old'], edit['new']
-        check(name in candidate and not name.startswith('test') and not name.endswith('_test.py'),
+        check(name in candidate and not name.startswith('test') and not name.endswith('_test.py')
+              and not re.search(r'(^|/)tests?/|\.(test|spec)\.[cm]?js$',name),
               'Repair cannot edit tests or unselected files')
         check(isinstance(old,str) and old and candidate[name].count(old)==1
               and isinstance(new,str), 'Invalid repair replacement')
@@ -766,8 +767,45 @@ def qa(job, files=None):
     record('qa', 'pass', 'docker', started)
 
 
+def web_qa(files,site):
+    import io,tarfile
+    stream=io.BytesIO()
+    with tarfile.open(fileobj=stream,mode='w') as archive:
+        for name,value in files.items():
+            check(allowed_path(name) and not name.startswith('-'),'Invalid QA path')
+            data=value.encode()
+            entry=tarfile.TarInfo(name)
+            entry.size=len(data)
+            archive.addfile(entry,io.BytesIO(data))
+    tests=sorted('./'+n for n in files if re.search(r'\.(test|spec)\.[cm]?js$',n))
+    check(site or tests,'Select a Node test')
+    if site:
+        image='lamai-hugo:local'
+        script='hugo --destination /tmp/out --cacheDir /tmp/cache --noBuildLock && test -s /tmp/out/index.html'
+    else:
+        image='node:22-slim'
+        script='node --test "$@"'
+    cmd=['docker','run','--rm','--pull=never','--network=none','--read-only','--cap-drop=ALL',
+         '--security-opt=no-new-privileges','--user=65534:65534','--pids-limit=64',
+         '--memory=512m','--cpus=1','--tmpfs','/tmp:rw,noexec,nosuid,size=64m,mode=1777',
+         '-e','HOME=/tmp','-w','/tmp','-i','--entrypoint','/bin/sh',image,
+         '-ec','mkdir src && cd src && tar --no-same-owner -xf - && '+script,'qa',*tests]
+    result=sp.run(cmd,input=stream.getvalue(),timeout=90,stdout=sp.PIPE,stderr=sp.STDOUT)
+    output=result.stdout[-8192:].decode(errors='replace')
+    print(output)
+    if result.returncode==1: raise TestFailure(output[-2000:])
+    result.check_returncode()
+
+
 def run_tests(job, files):
     if files is None: files=snapshot(job)
+    profiles=inventory(files)['profiles']
+    if 'hugo' in profiles or 'node' in profiles:
+        check('python' not in profiles,'Select Python separately from web QA')
+        if 'hugo' in profiles: web_qa(files,True)
+        if 'hugo' not in profiles or any(re.search(r'\.(test|spec)\.[cm]?js$',n) for n in files):
+            web_qa(files,False)
+        return
     check(all(re.fullmatch(r'[A-Za-z_]\w*\.py', name) for name in files),
           'QA supports only top-level Python modules')
     check(any(name.startswith('test') for name in files), 'Select a unittest module')
