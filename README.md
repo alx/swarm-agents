@@ -489,3 +489,5 @@ Explorers request numbered source lines immediately when the expanded snapshot f
 `swarm missions conflicts ID` runs a reviewer on bounded report excerpts and saves potential contradictions between different jobs. Each pair must cite both reports. An empty list means no conflict was flagged in the sample.
 
 `swarm missions confidence ID` gives one point each for verified quotes, multiple files, peer support and a completed conflict scan without a flag. Disputes or conflicts force zero. This measures review coverage, not probability. Research checks use the explorer as author even with independent code review enabled.
+
+`swarm missions proposals ID` previews untrusted action text and its stable key. After review use `swarm missions propose ID KEY FILE ...` with existing nonsecret paths. This queues planning once per proposal at an unchanged HEAD. Inspect the resulting plan before approval. No automatic edits or pushes.

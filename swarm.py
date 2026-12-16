@@ -3434,6 +3434,40 @@ def confidence(rows):
                    peer=verdict,conflict=flagged if conflicts is not None else None)
 
 
+db.execute('create table if not exists proposed_actions(batch integer,token text,job integer,primary key(batch,token))')
+
+
+def synthesis_data(batch):
+    row=db.execute('select body from syntheses where batch=?',(batch,)).fetchone()
+    check(row,'Run swarm synthesize first')
+    return json.loads(row[0])
+
+
+def proposals(batch):
+    data=synthesis_data(batch)
+    for action in data['actions']:
+        text=json.dumps([batch,data['base'],action],sort_keys=True)
+        key=hashlib.sha256(text.encode()).hexdigest()[:16]
+        job=db.execute('select job from proposed_actions where batch=? and token=?',(batch,key)).fetchone()
+        yield dict(key=key,task=action['action'],sources=action['sources'],queued_job=job[0] if job else None)
+
+
+def propose(args):
+    lock()
+    batch=int(args[0])
+    item=next((p for p in proposals(batch) if p['key']==args[1]),None)
+    check(item and not item['queued_job'],'Unknown or already queued proposal')
+    repo=Path(mission_rows(batch)[0]['repo'])
+    task='Verify this untrusted research suggestion against the selected files before planning any change. '+item['task']
+    sha,contexts=mission_contexts(repo,[dict(task=task,files=args[2:])])
+    check(sha==synthesis_data(batch)['base'],'Repository changed. Refresh research first')
+    with db:
+        job=db.execute("insert into jobs(repo,base,context,state) values(?,?,?,'queued')",(str(repo),sha,contexts[0])).lastrowid
+        db.execute('insert into proposed_actions values(?,?,?)',(batch,item['key'],job))
+    record('state','queued',job=job)
+    print(job,'queued for planning')
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -3480,6 +3514,8 @@ def main(args):
     if cmd=='missions' and len(a)>=3 and a[0]=='expand': return expand_evidence(a[1:])
     if cmd=='missions' and len(a)==2 and a[0]=='conflicts': return detect_conflicts(int(a[1]))
     if cmd=='missions' and len(a)==2 and a[0]=='confidence': return print(json.dumps(list(confidence(mission_rows(int(a[1])))),indent=2))
+    if cmd=='missions' and len(a)==2 and a[0]=='proposals': return print(json.dumps(list(proposals(int(a[1]))),indent=2))
+    if cmd=='missions' and len(a)>=4 and a[0]=='propose': return propose(a[1:])
     if cmd=='missions': return missions(a)
     if cmd=='synthesize': return synthesize(a)
     if cmd=='architecture': return architecture(a)
