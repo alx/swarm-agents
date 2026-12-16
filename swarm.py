@@ -225,6 +225,8 @@ def backend(spec, prompt=None, role='probe'):
             # The worker lock serializes the allowance check and dispatch.
             reservation=reserve_cloud(spec,a)
             record(role,'cloud-dispatch',describe(spec))
+        if not cloud and (D/'timing-on').exists():
+            return stream_pi(a,prompt,tmp,env,spec,role)
         r=sp.run(a,input=prompt,text=True,cwd=tmp,env=env,capture_output=True,timeout=spec.get("timeout",180))
         require_backend(r.returncode==0, f'Pi exited with code {r.returncode}')
         require_backend(r.stdout.strip(), 'Pi returned empty stdout')
@@ -2560,6 +2562,62 @@ def manager(args):
     print(json.dumps(manager_summary(),indent=2))
 
 
+db.execute("""create table if not exists inference(at text default current_timestamp,
+ job integer, role text, backend text, first_ms integer, elapsed_ms integer, output_tokens integer)""")
+
+
+def read_stream(lines,start):
+    first=None
+    last=None
+    for line in lines:
+        event=json.loads(line)
+        delta=event.get('assistantMessageEvent') or {}
+        if first is None and delta.get('type')=='text_delta' and delta.get('delta'):
+            first=round((time.monotonic()-start)*1000)
+        if event.get('type')=='message_end' and event['message']['role']=='assistant':
+            last=event['message']
+    require_backend(last and last.get('stopReason') not in ('error','aborted'),'Missing Pi response')
+    answer=''.join(c['text'] for c in last['content'] if c['type']=='text').strip()
+    require_backend(answer,'Empty Pi text')
+    count=last.get('usage',{}).get('output')
+    return answer,first,count if type(count)==int else None
+
+
+def stream_pi(command,prompt,tmp,env,spec,role):
+    import threading
+    start=time.monotonic()
+    with tempfile.TemporaryFile(dir=tmp) as source:
+        source.write(prompt.encode())
+        source.seek(0)
+        with sp.Popen(command+['--mode','json'],cwd=tmp,env=env,stdin=source,stdout=sp.PIPE,
+                      stderr=sp.DEVNULL,text=True) as proc:
+            timer=threading.Timer(spec.get('timeout',180),proc.kill)
+            timer.start()
+            try:
+                answer,first,count=read_stream(proc.stdout,start)
+                require_backend(proc.wait()==0,'Pi stream failed')
+            finally:
+                timer.cancel()
+                if proc.poll() is None: proc.kill()
+    with db:
+        db.execute('insert into inference(job,role,backend,first_ms,elapsed_ms,output_tokens) values(?,?,?,?,?,?)',
+                   (active_job,role,describe(spec),first,round(1000*(time.monotonic()-start)),count))
+    return answer
+
+
+def timing(args):
+    p=D/'timing-on'
+    check(args in ([],['on'],['off']),'timing on|off')
+    if args:
+        lock()
+        if args==['on']: p.touch()
+        else: p.unlink(missing_ok=True)
+    print('Local streaming',p.exists())
+    for row in db.execute("""select *,round(1000.0*output_tokens/nullif(elapsed_ms,0),2) output_tokens_per_s
+                             from inference order by rowid desc limit 30"""):
+        print(json.dumps(dict(row)))
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -2596,6 +2654,7 @@ def main(args):
     if cmd=='onboard': return onboard(a)
     if cmd=='watchpr': return watchpr(a)
     if cmd=='manager': return manager(a)
+    if cmd=='timing': return timing(a)
     if cmd=='health': return health()
     if cmd=='adaptive': return adaptive(a)
     if cmd=='cloud': return cloud_command(a)
@@ -2737,6 +2796,7 @@ def main(args):
     print('onboard REPO [--register]')
     print('watchpr REPO NUMBER [--propose FILE ...]')
     print('manager [on|off|briefing]')
+    print('timing [on|off]')
     print('automation status|pause|resume')
     print('web enable|allow REPO|status|token|disable')
     print('learn ID accept|reject "practice"')

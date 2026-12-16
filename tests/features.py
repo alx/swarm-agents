@@ -234,3 +234,10 @@ with tempfile.TemporaryDirectory() as home:
         assert len(plans)==1 and plans[0]['source']==job
         assert s.db.execute('select state from jobs where id=?',(plans[0]['job'],)).fetchone()[0]=='queued'
 
+
+    events=[dict(type='message_update',assistantMessageEvent=dict(type='text_delta',delta='a')),
+            dict(type='message_end',message=dict(role='assistant',usage=dict(output=3),content=[dict(type='text',text='abc')]))]
+    with patch.object(s.time,'monotonic',return_value=1.5):
+        assert s.read_stream(map(json.dumps,events),1)==('abc',500,3)
+    reject(lambda:s.read_stream([],1))
+

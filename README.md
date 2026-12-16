@@ -377,3 +377,9 @@ Poll the PR head once per invocation using GitHub check runs. For repeated inspe
 `manager [on|off|briefing]`
 
 Opt in with swarm manager on. Each swarm run considers fresh reports from active named campaigns at unchanged HEADs. It queues at most one plan per repository per UTC day from the first proposed experiment, subject to normal approval. The task timer must be running for unattended work. Daily JSON snapshots stay local in the worker directory and can include private summaries. The Daily briefing tab and swarm manager briefing provide a live view even when disabled. Turning it off leaves existing jobs intact.
+
+### timing
+
+`timing [on|off]`
+
+Enable for local routes supporting Pi JSON mode. First text measures wall time from Pi launch to its first visible text delta. Output tokens per second uses reported output divided by full process duration, including prompt processing. Missing fields remain null. Cloud accounting remains separate.
