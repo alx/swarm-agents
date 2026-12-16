@@ -295,20 +295,87 @@ Run a local synthetic JSON reproduction test per configured role alias. The fast
 
 Register a trusted local OpenAI-compatible base URL after verifying the model ID. Registration leaves routing unchanged. Run swarm nodes watch in a persistent Herdr session to poll local model listings every 60 seconds. A heartbeat becomes stale after 150 seconds. No inference or cloud calls. The Backends tab displays these samples separately from its own on-demand listing checks. Use fallback remove NAME to unregister.
 
-### Bring up fami-1
+### Switch fami-1 to Inkling UD-Q2_K_XL
 
-Only use this unauthenticated listener on a trusted tailnet with TCP 8082 restricted to authorized clients. The launcher checks the expected Tailscale address and local model path. It runs in the foreground. Stop with Ctrl+C. GPU fit and the local llama-server build need verification.
+Run bash fami-start.sh --check on fami-1. The existing polystrata.service must reference the generated Inkling launcher under ~/PolyStrata/PolyStrata/terminal. If only ~/.PolyStrata.retired contains the launcher and ~/PolyStrata is absent, --start creates a compatibility symlink. It never replaces an existing directory. Set INKLING_GGUF to identify a weight file outside the searched directories. The generated launcher controls which weights actually load.
 
-On fami-1 from this checkout run `bash fami-start.sh --start`. Then on lamai270 run:
+Run bash fami-start.sh --start to release the specific Ornith process, start PolyStrata and check its loopback catalog. Startup failure after stopping Ornith attempts to restore Ornith in the foreground. Use --enable instead of --start to also enable the existing user unit after successful startup. Disable it before rolling back with systemctl --user disable polystrata.service.
 
-```bash
-swarm nodes register fami http://100.116.97.99:8082/v1 ornith-9b
-swarm fallback order probe fami
-swarm probe
-swarm fallback order probe primary fami
-# Only after a successful probe
-swarm fallback order explorer fami primary
-swarm nodes watch
-```
+On lamai270 verify key-based SSH login to alx@100.116.97.99 first. Run bash fami-connect.sh to forward loopback port 18082 to fami port 8080 via a persistent user service. The script discovers a single Inkling ID and uses swarm nodes replace to validate the catalog and require a direct READY response before atomically updating the existing fami alias. Other roles and orders are preserved. If the switch fails, the old route remains configured but Ornith may be offline.
 
-Use small selected files within the 8192-token context. The default role order remains unchanged. Keep one concurrent job until both machines have been tested.
+Rollback in order: bash fami-start.sh --ornith on fami-1, then bash fami-connect.sh --ornith on lamai270. This reopens the original Tailscale listener on 8082. Limit access to trusted clients. The compatibility link, if created, is left in place.
+
+### service
+
+`service heartbeat|inkling enable|disable|status`
+
+Heartbeat checks local models every minute. The Inkling service maintains a loopback-only SSH tunnel from lamai270 to fami. Enable it after verifying SSH key login. Units run under the user manager and start on login. Restart heartbeat after worker updates.
+
+Local routes reserve 2,560 tokens for instructions and output and estimate one token per UTF-8 input byte. This deliberately conservative estimate can skip prompts that would fit. If no window is advertised the default is 8,192. Existing cloud routing and spending policies apply to fallback calls.
+
+Processes polls the active parallel slots every five seconds. Each row identifies the job, current role, attempted backend and elapsed seconds for the stage.
+
+### gpu
+
+`gpu [add ALIAS USER@HOST | remove ALIAS]`
+
+Register only trusted SSH destinations with working key authentication. Example: swarm gpu add fami alx@100.116.97.99. Run swarm nodes ping or enable the heartbeat service. Backends shows numeric samples without SSH account names.
+
+Parallel children try idle local hosts in configured order, then wait for occupied local slots before moving to a later cloud fallback. An occupied slot does not count as a failed inference.
+
+### deepinfra
+
+`deepinfra [ROLE MODEL [--apply]]`
+
+Run swarm deepinfra to list supported IDs. Set swarm cloud and swarm budget first. Preview a role and model, then explicitly append --apply to add the last fallback. Use only nonsecret context. The wizard never sends a paid probe or changes global defaults. Caps can still be changed separately.
+
+### quality
+
+`quality ROLE`
+
+One synthetic arithmetic bug is evaluated against role-specific expected fields. Scores measure this small fixture only. Inspect swarm metrics for latency and swarm quality for correctness. This command never changes routing.
+
+### depends
+
+`depends [JOB [PREREQUISITE ... | clear | complete]]`
+
+Use swarm depends 7 3 4 to wait for both prerequisites. Research reports automatically satisfy the gate. Use swarm depends 3 complete after human acceptance of reviewed work. This marks it completed without committing or merging. Cancelled or paused prerequisites stay blocking until cleared. Dependencies control timing only. Jobs retain their original snapshots.
+
+### council
+
+`council ID [show]`
+
+The first two distinct local reviewer models vote and, on disagreement, each receives the other critique for one additional round. The stored result is advisory, never an approval or a QA pass. Re-run after edits to refresh the saved report.
+
+### knowledge
+
+`knowledge "query" [REPO ...]`
+
+Search up to 2,000 notes and 500 report summaries, ranked by distinct matching terms. Returns at most ten local excerpts. No source context is copied to another project or provider automatically.
+
+### onboard
+
+`onboard REPO [--register]`
+
+Preview the committed file inventory, detected stacks and suggested context. Append --register only for trusted projects you want available to the dashboard. Review suggestions before sending them to any model.
+
+QA selects Python unittest for top-level Python modules, node --test for files ending in .test.js or .spec.js (also cjs/mjs), or Hugo for selected site configs. Include the required layouts and inputs. A Hugo build must produce index.html. Dependencies must already be available offline. Prepare local images once:
+
+    docker pull node:22-slim
+    docker build -t lamai-hugo:local - <<'EOF'
+    FROM debian:trixie-slim
+    RUN apt-get update && apt-get install -y --no-install-recommends hugo tar
+    EOF
+
+
+### watchpr
+
+`watchpr REPO NUMBER [--propose FILE ...]`
+
+Poll the PR head once per invocation using GitHub check runs. For repeated inspection use watch -n 120 swarm watchpr REPO NUMBER. Supplying --propose with explicit committed files queues a plan once for a failing head with no pending checks. Requires a local checkout of the exact PR head. No automatic checkout, remote writes, raw CI logs or merges.
+
+### manager
+
+`manager [on|off|briefing]`
+
+Opt in with swarm manager on. Each swarm run considers fresh reports from active named campaigns at unchanged HEADs. It queues at most one plan per repository per UTC day from the first proposed experiment, subject to normal approval. The task timer must be running for unattended work. Daily JSON snapshots stay local in the worker directory and can include private summaries. The Daily briefing tab and swarm manager briefing provide a live view even when disabled. Turning it off leaves existing jobs intact.

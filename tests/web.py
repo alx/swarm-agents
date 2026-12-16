@@ -74,6 +74,7 @@ with tempfile.TemporaryDirectory() as h:
     with patch.object(s.sp,'run') as command:
         assert client.post('/deployment',data=dict(csrf=csrf,action='rollback',confirm='ROLLBACK')).status_code==303
         assert command.call_args.args[0]==[str(work/'swarm'),'update','rollback']
+    assert client.get('/daily').json['enabled'] is False
     s.lock()
     s.mark_active('qa')
     status=client.get('/status').json

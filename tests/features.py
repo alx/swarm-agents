@@ -130,3 +130,107 @@ with tempfile.TemporaryDirectory() as home:
     with s.db: s.db.execute('update heartbeats set checked=0')
     assert s.node_status()[0]['state']=='stale'
 
+
+    with patch.object(s.sp,'run') as ctl:
+        s.service(['heartbeat','enable'])
+        unit=Path(home)/'.config/systemd/user/lamai-swarm-heartbeat.service'
+        assert 'nodes watch' in unit.read_text()
+        unit.write_text('other')
+        reject(lambda:s.service(['heartbeat','enable']))
+        reject(lambda:s.service(['other','enable']))
+
+
+    s.check_window('x'*5632,8192)
+    reject(lambda:s.check_window('x'*5633,8192))
+    reject(lambda:s.check_window('é'*3000,8192))
+    s.check_window('a'*46000,500224)
+
+    (s.D/'parallel-0.json').write_text(json.dumps(dict(pid=99,job=13,role='planner',started=s.time.time())))
+    assert s.parallel_status(['99'])[0]['job']==13
+    assert not s.parallel_status(['98'])
+
+    reject(lambda:s.gpu(['add','gpu','-oOption=bad']))
+    s.gpu(['add','lab','tester@lab'])
+    with patch.object(s.sp,'run',return_value=subprocess.CompletedProcess([],0,'5000,8192,49,12')):
+        s.sample_gpus()
+    assert s.gpu_rows()[0]['temp_c']==49
+    s.gpu(['remove','lab'])
+
+
+    s.slot_index=1
+    x,y,z=dict(host='x'),dict(host='y'),dict(cloud=True)
+    order=s.dispatch_order([x,y,z])
+    assert next(order)==(x,False)
+    x['_busy']=True
+    assert list(order)==[(y,False),(x,True),(z,True)]
+    with s.endpoint_slot(x):
+        with s.endpoint_slot(x,False) as available: assert not available
+    del s.slot_index
+
+    with patch.object(s,'pi_catalog',return_value={('deepinfra','demo')}),patch.object(s,'pi_auth'):
+        reject(lambda:s.deepinfra_checks('planner','demo'))
+        (s.D/'cloud-limit').write_text('20')
+        (s.D/'budget.json').write_text('[50,5]')
+        s.deepinfra_checks('planner','demo')
+        reject(lambda:s.deepinfra_checks('probe','demo'))
+        (s.D/'budget.json').unlink()
+
+
+    assert s.quality_score('repair','{"old":"a-b","new":"a+b"}')==(2,2)
+    assert s.quality_score('planner','{"actual":3}')==(1,3)
+    assert s.quality_score('reviewer','{"defect":false}')[0]==0
+
+
+    with patch.object(s,'lock'):
+        s.depends(['2','3'])
+        reject(lambda:s.depends(['3','2']))
+        reject(lambda:s.depends(['2','2']))
+        s.depends(['2','clear'])
+        assert not s.db.execute('select * from dependencies').fetchall()
+
+
+    votes=[dict(vote=v,reason='test') for v in ['accept','revise','revise','accept']]
+    with patch.object(s,'opinion',side_effect=votes) as mocked:
+        assert s.deliberate([dict(model='x'),dict(model='y')],'task')['outcome']=='human_review'
+        assert mocked.call_count==4
+    reject(lambda:s.deliberate([dict(model='x'),dict(model='y',cloud=True)],'task'))
+
+
+    with s.db:
+        s.db.execute('insert into notes(repo,note) values(?,?)',('project-a','Test Hugo charts'))
+        s.db.execute('insert into notes(repo,note) values(?,?)',('project-b','Check charts'))
+    assert s.retrieve('Hugo charts',set())[0]['score']==2
+    assert len(s.retrieve('charts',{'project-b'}))==1
+
+
+    project=s.inventory(['hugo.toml','package.json','test_data.py','nested/test_secret.py','.env'])
+    assert project['profiles']==['python','node','hugo']
+    assert 'nested/test_secret.py' not in project['suggestions']
+
+
+    with patch.object(s.sp,'run',return_value=subprocess.CompletedProcess([],0,b'ok')) as docker:
+        s.run_tests(None,{'calc.test.js':'test()'})
+        cmd=docker.call_args.args[0]
+        assert '--network=none' in cmd and '--read-only' in cmd and './calc.test.js' in cmd
+        s.run_tests(None,{'hugo.toml':'','layouts/index.html':'hello'})
+        assert 'lamai-hugo:local' in docker.call_args.args[0]
+        reject(lambda:s.web_qa({'../calc.test.js':'test()'},False))
+
+    ref={'repo':{'full_name':'alx/demo'},'sha':'a'*40}
+    checks={'total_count':1,'check_runs':[dict(name='build',conclusion='failure',status='completed')]}
+    with patch.object(s.sp,'run',side_effect=[subprocess.CompletedProcess([],0,json.dumps(v)) for v in
+          [dict(head=ref,base=ref,state='open'),checks]]):
+        assert s.pr_metadata('alx/demo','3')['failed']==['build']
+
+
+    with patch.object(s,'lock'),patch.object(s,'git',side_effect=fixture_git):
+        s.campaign(['create','follow','Inspect',home,'sample.py'])
+        s.enqueue_audits()
+        job=s.db.execute('select last_job from audits').fetchone()[0]
+        s.save(job,'report',result=json.dumps(dict(summary='sample',experiments=['Add a test'])))
+        s.manager_cycle()
+        s.manager_cycle()
+        plans=s.manager_summary()['plans_today_utc']
+        assert len(plans)==1 and plans[0]['source']==job
+        assert s.db.execute('select state from jobs where id=?',(plans[0]['job'],)).fetchone()[0]=='queued'
+
