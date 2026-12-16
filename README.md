@@ -407,3 +407,9 @@ Opt in only for trusted projects. The dashboard polls completed text replies, in
 `brainstorm "question" | brainstorm show ID`
 
 Two distinct local explorer models each propose an idea, then critique the other suggestion. Four calls per session. The report stays local and creates no actionable jobs.
+
+### missions
+
+`missions start|daily REPO MANIFEST | missions run|show ID`
+
+Use absolute paths. Start prints a batch ID after validating all committed inputs at one revision. Run processes only its eligible exploration jobs in parallel waves, including within one repository. Show prints each report. Daily instead registers recurring read-only audits for normal queue runs using fresh commits. It never schedules implementation. The bundled airbus-missions.json covers classification, product research and site deployment.

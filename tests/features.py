@@ -273,3 +273,9 @@ with tempfile.TemporaryDirectory() as home:
     with patch.object(s,'backend',return_value='{}'):
         reject(lambda:s.workshop_round(route,'Question'))
 
+
+    with patch.object(s,'git',side_effect=fixture_git):
+        _,items=s.mission_contexts(Path(home),[dict(task='Test',files=['x.py'])])
+        assert json.loads(items[0])['files']=={'x.py':'abc'}
+        reject(lambda:s.mission_contexts(Path(home),[dict(task='Test',files=['../x'])]))
+
