@@ -461,3 +461,7 @@ with tempfile.TemporaryDirectory() as home:
         s.assess_group(s.mission_job(102),[one])
         assert call.call_args.kwargs['review_row']['complete']
         assert s.claim_result(one)['verdict']=='supported'
+
+    assert s.claim_type('summary','May indicate activity')=='hypothesis'
+    assert s.claim_type('experiment','Baseline')=='proposal'
+    assert s.claim_type('summary','F-W returns POSSIBLE')=='fact'

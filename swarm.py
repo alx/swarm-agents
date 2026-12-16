@@ -3695,7 +3695,7 @@ def claim_rows(row):
             if not clause.strip(): continue
             seq+=1
             yield dict(job=row['id'],key=f"{row['id']}.{report_digest(row)[:10]}.{seq}",
-                       field=field,text=clause.strip())
+                       field=field,text=clause.strip(),kind=claim_type(field,clause.strip()))
 
 
 def batch_claims(batch):
@@ -3765,10 +3765,18 @@ def verify_claims(batch):
     lock()
     for row in mission_rows(batch):
         check(row['state']=='report','Complete all reports')
-        pending=[i for i in claim_rows(row) if not claim_result(i)]
+        pending=[i for i in claim_rows(row) if i['kind']=='fact' and not claim_result(i)]
         for start in range(0,len(pending),6):
             assess_group(row,pending[start:start+6])
         print(row['id'],'checked',len(pending))
+
+
+def claim_type(field,text):
+    if field=='experiment' or re.search(r'(?i)\b(should|propose[ds]?|recommend(?:ation|ed)?|suggest(?:ed)?|could add)\b|^(add|build|measure|implement|test|verify)\s',text):
+        return 'proposal'
+    if re.search(r'(?i)\b(may|might|could|plausible|possible cause|likely|hypothesis|assum(?:e|ed|ption)|uncertain)\b',text):
+        return 'hypothesis'
+    return 'fact'
 
 
 def main(args):
