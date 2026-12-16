@@ -324,6 +324,14 @@ def ask(prompt, role='developer'):
         choices=learned_order(role,choices)
     if role=='reviewer' and (D/'independent-review').exists():
         choices=independent_choices(active_job,choices)
+    if role in SPECIALISTS and (D/'delegate.json').exists():
+        data={}
+        if active_job:
+            row=db.execute('select context from jobs where id=?',(active_job,)).fetchone()
+            if row: data=json.loads(row[0])
+        tier=complexity(data,prompt)
+        choices=delegate_order(tier,choices,json.loads((D/'delegate.json').read_text()))
+        record('delegation',tier)
     for spec,wait in dispatch_order(choices):
         if role!='probe' and cooling(spec):
             record(role,'cooldown',describe(spec))
@@ -3092,6 +3100,41 @@ def scores(args):
     print(json.dumps(dict(enabled=p.exists(),results=ratings()),indent=2))
 
 
+def complexity(ctx,prompt):
+    text=ctx.get('task','').lower()
+    if (len(prompt.encode())>=18000 or len(ctx.get('files',{}))>=4 or
+        re.search(r'\b(migration|architecture|concurrency|regression|security|cross-project|race condition)\b',text)):
+        return 'complex'
+    return 'routine'
+
+
+def delegate_order(tier,choices,policy):
+    result=list(choices)
+    first=next((i for i,spec in enumerate(result) if not spec.get('cloud')),None)
+    for i,spec in enumerate(result):
+        if not spec.get('cloud') and describe(spec)==policy[tier]:
+            result[first],result[i]=result[i],result[first]
+            break
+    return result
+
+
+def delegate(args):
+    p=D/'delegate.json'
+    if len(args)==2 and args[0]=='inspect':
+        row=db.execute('select context from jobs where id=?',(int(args[1]),)).fetchone()
+        check(row,'Unknown job')
+        return print(complexity(json.loads(row[0]),row[0]))
+    if args:
+        lock()
+        if args==['off']: p.unlink(missing_ok=True)
+        else:
+            check(len(args)==2 and args[0]!=args[1],'Choose two distinct local aliases')
+            cfg=json.loads((D/'routes.json').read_text())['backends']
+            check(all(a in cfg and not cfg[a].get('cloud') for a in args),'Local aliases only')
+            p.write_text(json.dumps(dict(routine=describe(cfg[args[0]]),complex=describe(cfg[args[1]]))))
+    print(p.read_text() if p.exists() else 'off')
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -3139,6 +3182,7 @@ def main(args):
     if cmd=='index': return index(a)
     if cmd=='semantic': return semantic(a)
     if cmd=='scores': return scores(a)
+    if cmd=='delegate': return delegate(a)
     if cmd=='health': return health()
     if cmd=='adaptive': return adaptive(a)
     if cmd=='cloud': return cloud_command(a)
@@ -3291,6 +3335,7 @@ def main(args):
     print('index REPO [find "terms"|clear]')
     print('semantic REPO "query"')
     print('scores [JOB ROLE good|bad | on | off]')
+    print('delegate [ROUTINE_ALIAS COMPLEX_ALIAS | off | inspect JOB]')
     print('automation status|pause|resume')
     print('web enable|allow REPO|status|token|disable')
     print('learn ID accept|reject "practice"')

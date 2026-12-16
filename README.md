@@ -443,3 +443,9 @@ Distributional search expands literal matches through terms shared with neighbor
 `scores [JOB ROLE good|bad | on | off]`
 
 Rate the latest successful response for a job and role. Re-rating updates that response. The smoothed positive fraction adds one positive and one negative prior. Enabling learning reorders only local models with three or more human votes for the role. Cloud and unmeasured slots remain fixed.
+
+### delegate
+
+`delegate [ROUTINE_ALIAS COMPLEX_ALIAS | off | inspect JOB]`
+
+Optional example: swarm delegate fami primary. An 18,000-byte prompt, four files or designated risk terms classify work as complex. Inspection uses the saved context; the actual request includes instructions. Policy takes precedence over learned ranking but only among eligible local choices. Disable to restore role ranking.
