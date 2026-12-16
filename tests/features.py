@@ -392,3 +392,6 @@ with tempfile.TemporaryDirectory() as home:
     assert next(s.mission_usage(101))['measured_output_tokens'] is None
     with s.db: s.db.execute("insert into inference(job,role,output_tokens) values(102,'explorer',31)")
     assert list(s.mission_usage(101))[1]['measured_output_tokens']==31
+
+    markdown='\n\n'.join(s.briefing_markdown(101))
+    assert '102.0 a.py' in markdown and '## Mission 103' in markdown and '    Improve tests' in markdown

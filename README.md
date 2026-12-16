@@ -495,3 +495,5 @@ Explorers request numbered source lines immediately when the expanded snapshot f
 The Priorities tab shows the last 50 mission events in UTC. `swarm missions timeline ID` returns chronological metadata for one batch without prompts or replies. Restart the web service after upgrading.
 
 `swarm missions usage ID` aggregates timed explorer and peer reviewer calls including retries. Times are cumulative backend milliseconds, not wall time. Enable `swarm timing on` before future local runs for measured output tokens. Missing usage remains null. Batch-level synthesis and conflict scans are separate.
+
+`swarm missions export ID > report.md` writes Markdown to stdout. Use `umask 077` first. Reports include private source excerpts. Keep them local. Generated text is rendered as indented code blocks.
