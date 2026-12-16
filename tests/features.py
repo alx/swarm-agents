@@ -377,3 +377,11 @@ with tempfile.TemporaryDirectory() as home:
         except s.NoBackend: pass
         else: raise AssertionError('author allowed')
     (s.D/'independent-review').unlink()
+
+    synthesis=dict(summary='example',base='abc',actions=[dict(action='Improve tests',sources=['102.0'])],evidence={'102.0':report['evidence'][0]})
+    with s.db: s.db.execute('insert into syntheses values(101,?)',(json.dumps(synthesis),))
+    key=next(s.proposals(101))['key']
+    with patch.object(s,'lock'),patch.object(s,'mission_contexts',return_value=('abc',['{}'])):
+        s.propose(['101',key,'a.py'])
+        reject(lambda:s.propose(['101',key,'a.py']))
+        assert s.db.execute('select state from jobs where id=?',(next(s.proposals(101))['queued_job'],)).fetchone()[0]=='queued'
