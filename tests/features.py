@@ -441,3 +441,10 @@ with tempfile.TemporaryDirectory() as home:
     assert json.loads(s.fit_review('',sample,32768))['a.py']['partial']
     assert not json.loads(s.fit_review('',sample,500224))['a.py']['partial']
     assert len(s.fit_review('prefix',sample,8192).encode())<=8192-2560
+
+    assert s.mission_inventory(s.mission_job(102))[0]['path']=='a.py'
+    mixed=dict(sample,context=json.dumps(dict(files={'a.py':'a','b.py':'z'*30000})),complete=True)
+    assert len(json.loads(s.fit_review('',mixed,500224))['b.py'])==30000
+    try: s.fit_review('',mixed,8192)
+    except s.BackendError: pass
+    else: raise AssertionError('truncated evidence')
