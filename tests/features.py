@@ -472,3 +472,7 @@ with tempfile.TemporaryDirectory() as home:
     with patch.object(s,'ask',return_value=json.dumps(dict(text='Narrower claim',path='a.py',quote='real line'))):
         change=s.revise_claim(s.mission_job(102),one,one)
         assert s.revisions_for(one)==[change] and not s.claim_result(change)
+
+    mixed_report=dict(evidence=[dict(path=p,quote=p) for p in ['a','a','b']])
+    assert list(s.conflict_sample(mixed_report,3,2))==['3.0','3.2']
+    assert s.db.execute("select outcome from events where role='conflict-scan' order by id desc limit 1").fetchone()[0]=='invalid'
