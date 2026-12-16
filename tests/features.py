@@ -492,3 +492,11 @@ with tempfile.TemporaryDirectory() as home:
     panel=next(r for r in s.executive_summary()['claim_counts'] if r['batch']==101)
     assert panel['revised']==1 and panel['supported']==1 and panel['proposal']==3
     assert 'Narrower claim' not in json.dumps(panel)
+
+    reject(lambda:s.make_spec(101,one['key'],'change','test',['a.py']))
+    reject(lambda:s.make_spec(101,change['key'],'change','test',['secret.txt']))
+    token,raw=s.make_spec(101,change['key'],'change','test',['a.py'])
+    assert json.loads(raw)['evidence']['quote']=='real line'
+    with patch.object(s,'lock'):
+        s.main(['missions','spec','101',change['key'],'change','test','a.py'])
+        assert s.db.execute('select job from research_specs where token=?',(token,)).fetchone()[0] is None
