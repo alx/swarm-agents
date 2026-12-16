@@ -624,12 +624,7 @@ def run():
     enqueue_audits()
     if (D/'manager-on').exists():
         manager_cycle()
-    candidates=db.execute("""select jobs.* from jobs left join delays on jobs.id=delays.job
-                    where state in ('queued','approved','exploring')
-                    and not exists (select 1 from dependencies d join jobs p on p.id=d.prerequisite
-                                    where d.job=jobs.id and p.state not in ('report','completed'))
-                    and (delays.due is null or delays.due<=?) order by jobs.id limit 100""",
-                 (int(time.time()),)).fetchall()
+    candidates=eligible_backlog(db,(D/'backlog-on').exists())
     if not candidates:
         idle_quality()
         return print('Queue idle')
@@ -3135,6 +3130,39 @@ def delegate(args):
     print(p.read_text() if p.exists() else 'off')
 
 
+db.execute('create table if not exists priority(job integer primary key, weight integer)')
+
+
+def eligible_backlog(con,ranked=True):
+    order='score desc,j.id' if ranked else 'j.id'
+    return con.execute("""with eligible as (
+        select j.*,coalesce(p.weight,0) as manual,
+          case when j.state='approved' then 10 else 0 end as approval,
+          min(5,(select count(*) from dependencies d join jobs child on d.job=child.id
+                    where d.prerequisite=j.id and child.state in ('queued','approved','exploring')))*3 as unlocks,
+          max(0,cast((unixepoch()-coalesce((select min(unixepoch(e.at)) from events e where e.job=j.id),unixepoch()))/3600 as integer)) as hours
+        from jobs j left join priority p on j.id=p.job left join delays l on l.job=j.id
+        where j.state in ('queued','approved','exploring') and (l.due is null or l.due<=unixepoch())
+          and not exists(select 1 from dependencies d join jobs parent on parent.id=d.prerequisite
+            where d.job=j.id and parent.state not in ('report','completed')))
+        select j.*,manual+approval+unlocks+hours as score from eligible j order by """+order+' limit 100').fetchall()
+
+
+def backlog(args):
+    p=D/'backlog-on'
+    if args:
+        lock()
+        if args==['on']: p.touch()
+        elif args==['off']: p.unlink(missing_ok=True)
+        else:
+            check(len(args)==2 and -20<=int(args[1])<=20,'Weight range -20 through 20')
+            check(db.execute('select 1 from jobs where id=?',(int(args[0]),)).fetchone(),'Unknown job')
+            with db: db.execute('insert or replace into priority values(?,?)',tuple(map(int,args)))
+    print('Priority scheduling',p.exists())
+    for row in eligible_backlog(db):
+        print(json.dumps({k:row[k] for k in ('id','state','manual','approval','unlocks','hours','score')}))
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -3183,6 +3211,7 @@ def main(args):
     if cmd=='semantic': return semantic(a)
     if cmd=='scores': return scores(a)
     if cmd=='delegate': return delegate(a)
+    if cmd=='backlog': return backlog(a)
     if cmd=='health': return health()
     if cmd=='adaptive': return adaptive(a)
     if cmd=='cloud': return cloud_command(a)
@@ -3336,6 +3365,7 @@ def main(args):
     print('semantic REPO "query"')
     print('scores [JOB ROLE good|bad | on | off]')
     print('delegate [ROUTINE_ALIAS COMPLEX_ALIAS | off | inspect JOB]')
+    print('backlog [on|off|JOB WEIGHT]')
     print('automation status|pause|resume')
     print('web enable|allow REPO|status|token|disable')
     print('learn ID accept|reject "practice"')

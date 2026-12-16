@@ -315,3 +315,11 @@ with tempfile.TemporaryDirectory() as home:
     assert s.complexity({},'small')=='routine'
     assert s.delegate_order('complex',[left,right],{'complex':'gpu/two'})==[right,left]
 
+
+    with s.db:
+        s.db.execute('insert into priority values(2,20)')
+        s.db.execute('insert into dependencies values(2,3)')
+    assert 2 not in [r['id'] for r in s.eligible_backlog(s.db)]
+    with s.db: s.db.execute('delete from dependencies where job=2')
+    assert s.eligible_backlog(s.db)[0]['id']==2
+
