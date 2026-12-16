@@ -310,3 +310,8 @@ with tempfile.TemporaryDirectory() as home:
         assert s.learned_order('developer',[left,right])==[right,left]
         assert s.learned_order('planner',[left,right])==[left,right]
 
+
+    assert s.complexity({'task':'fix concurrency bug'},'small')=='complex'
+    assert s.complexity({},'small')=='routine'
+    assert s.delegate_order('complex',[left,right],{'complex':'gpu/two'})==[right,left]
+
