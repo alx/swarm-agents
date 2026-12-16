@@ -320,6 +320,8 @@ def ask(prompt, role='developer'):
     safe(prompt)
     mark_active(role)
     choices=ranked(role)
+    if (D/'learn-ranking').exists() and role in SPECIALISTS:
+        choices=learned_order(role,choices)
     if role=='reviewer' and (D/'independent-review').exists():
         choices=independent_choices(active_job,choices)
     for spec,wait in dispatch_order(choices):
@@ -3057,6 +3059,39 @@ def semantic(args):
     print(json.dumps(dict(commit=row[0],hits=semantic_hits(docs,args[1])),indent=2))
 
 
+db.execute('create table if not exists ratings(event integer primary key,positive integer)')
+
+
+def ratings():
+    return [dict(row) for row in db.execute("""select e.role,e.backend,count(*) votes,
+         sum(r.positive) positive,round((sum(r.positive)+1.0)/(count(*)+2),4) score
+         from ratings r join events e on r.event=e.id group by e.role,e.backend""")]
+
+
+def learned_order(role,choices):
+    table={r['backend']:r['score'] for r in ratings() if r['role']==role and r['votes']>=3}
+    positions=[i for i,spec in enumerate(choices) if not spec.get('cloud') and describe(spec) in table]
+    result=list(choices)
+    for i,spec in zip(positions,sorted([choices[i] for i in positions],key=lambda s:-table[describe(s)])):
+        result[i]=spec
+    return result
+
+
+def scores(args):
+    p=D/'learn-ranking'
+    if args:
+        lock()
+        if args==['on']: p.touch()
+        elif args==['off']: p.unlink(missing_ok=True)
+        else:
+            check(len(args)==3 and args[1] in SPECIALISTS and args[2] in ('good','bad'),'scores JOB ROLE good|bad')
+            row=db.execute("select id from events where job=? and role=? and outcome='response' order by id desc limit 1",
+                           (int(args[0]),args[1])).fetchone()
+            check(row,'No matching response')
+            with db: db.execute('insert or replace into ratings values(?,?)',(row[0],int(args[2]=='good')))
+    print(json.dumps(dict(enabled=p.exists(),results=ratings()),indent=2))
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -3103,6 +3138,7 @@ def main(args):
     if cmd=='architecture': return architecture(a)
     if cmd=='index': return index(a)
     if cmd=='semantic': return semantic(a)
+    if cmd=='scores': return scores(a)
     if cmd=='health': return health()
     if cmd=='adaptive': return adaptive(a)
     if cmd=='cloud': return cloud_command(a)
@@ -3254,6 +3290,7 @@ def main(args):
     print('architecture REPO')
     print('index REPO [find "terms"|clear]')
     print('semantic REPO "query"')
+    print('scores [JOB ROLE good|bad | on | off]')
     print('automation status|pause|resume')
     print('web enable|allow REPO|status|token|disable')
     print('learn ID accept|reject "practice"')

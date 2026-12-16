@@ -437,3 +437,9 @@ Index selected committed files on demand. Only changed blobs are read on subsequ
 `semantic REPO "query"`
 
 Distributional search expands literal matches through terms shared with neighboring files in this repository. No external API or downloaded embeddings. Unseen vocabulary cannot be inferred. The output shows direct and related words so you can inspect why files ranked.
+
+### scores
+
+`scores [JOB ROLE good|bad | on | off]`
+
+Rate the latest successful response for a job and role. Re-rating updates that response. The smoothed positive fraction adds one positive and one negative prior. Enabling learning reorders only local models with three or more human votes for the role. Cloud and unmeasured slots remain fixed.
