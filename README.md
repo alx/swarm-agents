@@ -505,3 +505,7 @@ The Priorities tab shows the last 50 mission events in UTC. `swarm missions time
 `swarm manager backlog ID` now reaches the ranking handler. `swarm missions recheck ID` retries only insufficient excerpt reviews once with up to 24 KB of pinned source context shared across files, via configured reviewer routes. Long files may be partial. Valid results replace cached opinions, leaving reports intact. `swarm missions conflicts ID` remains a separate scan.
 
 `swarm missions conflicts ID` uses the reviewer route for batch comparison even with independent code review enabled. Either report author may compare the batch. Individual peer checks still exclude their author, and code review still requires developer history when enabled. Invalid comparison output gets one retry. A failed scan leaves any previous scan intact.
+
+## Claim review
+
+Expanded reviews size their source text after backend selection. Local calls reserve 2,560 tokens using a conservative byte estimate and retain the existing 48 KB prompt ceiling. Cloud routes without live window metadata use a 32K estimate. Each fallback gets a fresh budget.

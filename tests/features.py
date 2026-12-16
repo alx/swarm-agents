@@ -422,7 +422,7 @@ with tempfile.TemporaryDirectory() as home:
     with patch.object(s,'lock'),patch.object(s,'ask',return_value='```json\\n{"verdict":"supported","reason":"ok","citations":["a.py"]}\\n```'.replace('\\n','\n')) as peer:
         s.main(['missions','recheck','101'])
         s.main(['missions','recheck','101'])
-        assert peer.call_count==1 and 'real line' in peer.call_args.args[0]
+        assert peer.call_count==1 and 'real line' in s.fit_review(peer.call_args.args[0],peer.call_args.kwargs['review_row'],32768)
     assert s.peer_result(s.mission_rows(101)[1])['scope']=='pinned-context'
     assert s.review_json('```json\n[]\n```')==[]
 
@@ -436,3 +436,8 @@ with tempfile.TemporaryDirectory() as home:
         reject(lambda:s.ask('code review','reviewer'))
         assert infer.call_count==4
     (s.D/'independent-review').unlink()
+
+    sample=dict(context=json.dumps(dict(files={'a.py':'x'*31000})),result=json.dumps(report))
+    assert json.loads(s.fit_review('',sample,32768))['a.py']['partial']
+    assert not json.loads(s.fit_review('',sample,500224))['a.py']['partial']
+    assert len(s.fit_review('prefix',sample,8192).encode())<=8192-2560
