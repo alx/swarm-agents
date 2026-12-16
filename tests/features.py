@@ -476,3 +476,10 @@ with tempfile.TemporaryDirectory() as home:
     mixed_report=dict(evidence=[dict(path=p,quote=p) for p in ['a','a','b']])
     assert list(s.conflict_sample(mixed_report,3,2))==['3.0','3.2']
     assert s.db.execute("select outcome from events where role='conflict-scan' order by id desc limit 1").fetchone()[0]=='invalid'
+
+    with patch.object(s,'ask',return_value=json.dumps([dict(opinion,key=change['key'])])) as verify_call:
+        s.converge_one(s.mission_job(102),one,1)
+        assert s.resolved_item(one)['status']=='supported'
+        assert verify_call.call_args.kwargs['exclude_author']==change['author']
+        assert s.claim_result(one)['verdict']=='disputed'
+    reject(lambda:s.converge(101,3))

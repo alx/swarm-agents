@@ -521,3 +521,5 @@ Claim type is a deterministic language heuristic. Experiment entries and suggest
 `swarm missions correct ID` asks the explorer to rewrite disputed claims individually. Each replacement must cite a pinned excerpt. The original remains intact. Replacements await separate review. Calls are cached and can resume.
 
 Conflict scans now cover up to twelve citations per report, prioritizing file diversity within a shared budget. `swarm missions scans ID` shows the last scan attempts and backend metadata. Failed retries leave the prior successful scan intact.
+
+`swarm missions converge ID [1|2]` verifies unchecked facts and attempts up to that many total corrections per disputed claim, including previous runs. Insufficient evidence, repeated wording or the round limit stops revision. `swarm missions findings ID` reads the saved results. No project edits. This can make several calls per disputed claim.

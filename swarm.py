@@ -3841,6 +3841,34 @@ def scan_history(batch):
         print(json.dumps(dict(row)))
 
 
+def resolved_item(item):
+    history=revisions_for(item)
+    latest=history[-1] if history else item
+    review=claim_result(latest)
+    state=(review or {}).get('verdict','unchecked') if item['kind']=='fact' else item['kind']
+    return dict(original=item,current=latest,rounds=len(history),status=state,review=review)
+
+
+def converge_one(row,item,limit):
+    if item['kind']!='fact': return
+    while True:
+        current=resolved_item(item)
+        if current['status']=='unchecked':
+            assess_group(row,[current['current']])
+            continue
+        if current['status']!='disputed' or current['rounds']>=limit: return
+        if current['rounds'] and current['current']['text'].strip()==item['text'].strip(): return
+        revise_claim(row,item,current['current'])
+
+
+def converge(batch,limit):
+    check(limit in (1,2),'Choose one or two rounds')
+    verify_claims(batch)
+    for item in batch_claims(batch):
+        converge_one(mission_job(item['job']),item,limit)
+        print(item['key'],resolved_item(item)['status'])
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -3902,6 +3930,8 @@ def main(args):
     if cmd=='missions' and len(a)==2 and a[0]=='verify-claims': return verify_claims(int(a[1]))
     if cmd=='missions' and len(a)==2 and a[0]=='correct': return correct_batch(int(a[1]))
     if cmd=='missions' and len(a)==2 and a[0]=='scans': return scan_history(int(a[1]))
+    if cmd=='missions' and len(a) in (2,3) and a[0]=='converge': return converge(int(a[1]),int(a[2]) if len(a)==3 else 1)
+    if cmd=='missions' and len(a)==2 and a[0]=='findings': return print(json.dumps([resolved_item(i) for i in batch_claims(int(a[1]))],indent=2))
     if cmd=='missions': return missions(a)
     if cmd=='synthesize': return synthesize(a)
     if cmd=='architecture': return architecture(a)
