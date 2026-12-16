@@ -425,3 +425,14 @@ with tempfile.TemporaryDirectory() as home:
         assert peer.call_count==1 and 'real line' in peer.call_args.args[0]
     assert s.peer_result(s.mission_rows(101)[1])['scope']=='pinned-context'
     assert s.review_json('```json\n[]\n```')==[]
+
+    s.active_job=None
+    (s.D/'independent-review').touch()
+    with patch.object(s,'lock'),patch.object(s,'mark_active'),patch.object(s,'ranked',return_value=[dict(provider='local',model='test')]),patch.object(s,'endpoint_slot',side_effect=lambda *a:contextlib.nullcontext(True)),patch.object(s,'backend',side_effect=['bad','[]','bad','bad']) as infer:
+        s.main(['missions','conflicts','101'])
+        assert infer.call_count==2 and infer.call_args.args[2]=='reviewer'
+        reject(lambda:s.main(['missions','conflicts','101']))
+        assert s.conflicts_for(s.mission_rows(101))==[]
+        reject(lambda:s.ask('code review','reviewer'))
+        assert infer.call_count==4
+    (s.D/'independent-review').unlink()
