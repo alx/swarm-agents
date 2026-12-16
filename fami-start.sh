@@ -6,32 +6,49 @@ action=${1:---check}
 unit=polystrata.service
 base="$HOME/PolyStrata"
 rel=PolyStrata/terminal/run-inkling-ud-q2_k_xl.sh
-retired="$HOME/.PolyStrata.retired"
 ctl() { systemctl --user "$@"; }
 if [[ "$action" == --ornith ]]; then
-    ctl stop "$unit"
+    ctl disable --now "$unit"
     exec bash ./fami-ornith.sh --start
 fi
-[[ "$action" == --check || "$action" == --start || "$action" == --enable ]] || { echo 'Use --check, --start, --enable or --ornith'; exit 2; }
-src="$base"
-if [[ ! -e "$base" && ! -L "$base" && -x "$retired/$rel" ]]; then src="$retired"; fi
-if [[ ! -x "$src/$rel" ]]; then
-    echo "Missing executable $base/$rel. Ornith has not been stopped."
-    echo 'Generate the Inkling UD-Q2_K_XL launcher with PolyStrata setup first.'
-    exit 1
-fi
-echo "Launcher: $src/$rel"
+case "$action" in
+    --prepare|--check|--start|--enable) ;;
+    *) echo 'Use --prepare, --check, --start, --enable or --ornith'; exit 2 ;;
+esac
 ctl show "$unit" -p ExecStart --value | grep -F "$base/$rel" >/dev/null || {
     echo 'Unexpected user service command. Check systemctl --user cat polystrata.service'; exit 1; }
-weights=$(find -L "$src" "$HOME/Models" "$HOME/Documents/models" "$HOME/.cache/huggingface"     "$HOME/.local/share/polystrata" -iname '*inkling*q2*k*xl*.gguf' -type f -size +1G -print -quit 2>/dev/null || :)
-if [[ -z "$weights" && -n "${INKLING_GGUF:-}" && -f "$INKLING_GGUF" && $(stat -Lc %s "$INKLING_GGUF") -gt 1073741824 ]]; then
-    weights="$INKLING_GGUF"
+if ctl is-active --quiet "$unit"; then
+    python3 -I inkling-id.py 8083
+    if [[ "$action" == --enable ]]; then ctl enable "$unit"; fi
+    exit 0
 fi
-[[ -n "$weights" ]] || { echo 'No Inkling Q2_K_XL weights found. Set INKLING_GGUF to the installed file. Ornith untouched.'; exit 1; }
-echo "Weights candidate: $weights"
-if [[ "$src" != "$base" ]]; then echo "Start will link $base to $src for the original service paths."; fi
-[[ "$action" == --start || "$action" == --enable ]] || exit 0
-if [[ "$src" != "$base" ]]; then ln -sT "$src" "$base"; fi
+python3 - <<'PORT'
+import socket
+with socket.socket() as sock:
+    try: sock.bind(('127.0.0.1',8083))
+    except OSError: raise SystemExit('Loopback port 8083 unavailable. No changes made.')
+PORT
+root="$base/PolyStrata"
+marker="$root/.swarm-inkling-8083"
+if [[ "$action" == --prepare ]]; then
+    [[ ! -L "$base" && ! -L "$root" ]] || { echo 'Refusing to alter a linked installation'; exit 1; }
+    if [[ ! -e "$root" ]]; then
+        mkdir -p "$base"
+        git clone --depth 1 https://github.com/simplexai-labs/PolyStrata.git "$root"
+    fi
+    [[ -x "$root/setup.sh" ]] || { echo "Missing $root/setup.sh"; exit 1; }
+    (cd "$root" && ./setup.sh --setup --family inkling --model UD-Q2_K_XL --port 8083 --no-start)
+    [[ -x "$base/$rel" ]] || { echo "Missing expected launcher $base/$rel"; exit 1; }
+    touch "$marker"
+    echo 'Prepared Inkling on 127.0.0.1:8083. Run bash fami-start.sh --enable'
+    exit 0
+fi
+if [[ ! -x "$base/$rel" || ! -f "$marker" ]]; then
+    echo 'Run bash fami-start.sh --prepare first. The retired installation is left untouched.'
+    exit 1
+fi
+echo "Launcher: $base/$rel"
+[[ "$action" != --check ]] || exit 0
 # Stop only the exact foreground Ornith server, never other llama-server processes.
 stopped=$(python3 - <<'PY'
 import os, signal, pathlib, select
@@ -65,8 +82,7 @@ restore() {
 }
 ctl start "$unit" || restore
 for i in {1..120}; do
-    if curl -fsS --max-time 3 http://127.0.0.1:8080/v1/models 2>/dev/null |
-        python3 -c 'import json,sys; ids=[x["id"] for x in json.load(sys.stdin)["data"] if "inkling" in x["id"].lower()]; assert ids; print("Listed:",*ids)' 2>/dev/null; then
+    if python3 -I inkling-id.py 8083 2>/dev/null; then
         if [[ "$action" == --enable ]]; then ctl enable "$unit"; fi
         echo 'Ready for lamai270 probe.'
         exit 0

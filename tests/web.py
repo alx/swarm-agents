@@ -149,3 +149,15 @@ with tempfile.TemporaryDirectory() as h:
         else:
             raise AssertionError('Expected dependency failure')
     print('Web environment checks passed')
+
+import runpy
+identify=runpy.run_path(str(root/'inkling-id.py'))['identify']
+generic={'data':[{'id':'strata'}]}
+assert identify(dict(status='ok',model='Inkling UD-Q2_K_XL'),generic)=='strata'
+assert identify(dict(status='ok',model='strata'),{'data':[{'id':'inkling2'}]})=='inkling2'
+for name in ['ornith','strata','']:
+    try: identify(dict(status='ok',model=name),generic)
+    except ValueError: pass
+    else: raise AssertionError('Unverified generic model accepted')
+assert '18082:127.0.0.1:8083' in (root/'swarm.py').read_text()
+print('Inkling identity checks passed')

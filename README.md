@@ -297,13 +297,11 @@ Register a trusted local OpenAI-compatible base URL after verifying the model ID
 
 ### Switch fami-1 to Inkling UD-Q2_K_XL
 
-Run bash fami-start.sh --check on fami-1. The existing polystrata.service must reference the generated Inkling launcher under ~/PolyStrata/PolyStrata/terminal. If only ~/.PolyStrata.retired contains the launcher and ~/PolyStrata is absent, --start creates a compatibility symlink. It never replaces an existing directory. Set INKLING_GGUF to identify a weight file outside the searched directories. The generated launcher controls which weights actually load.
+On fami-1 run bash fami-start.sh --prepare. This checks port 8083, clones PolyStrata into ~/PolyStrata/PolyStrata if missing and runs interactive setup for Inkling UD-Q2_K_XL. Expect model downloads and potential dependency installation. Docker retains port 8080. The retired installation stays untouched.
 
-Run bash fami-start.sh --start to release the specific Ornith process, start PolyStrata and check its loopback catalog. Startup failure after stopping Ornith attempts to restore Ornith in the foreground. Use --enable instead of --start to also enable the existing user unit after successful startup. Disable it before rolling back with systemctl --user disable polystrata.service.
+Run bash fami-start.sh --enable to start the existing service and enable it after the health and model checks pass. On lamai270 verify key-based SSH login to alx@100.116.97.99, then run bash fami-connect.sh. This forwards local 18082 to fami loopback 8083 using the managed user service. A generic strata alias requires Inkling in the health response. A direct Pi probe must succeed before the fami route is replaced.
 
-On lamai270 verify key-based SSH login to alx@100.116.97.99 first. Run bash fami-connect.sh to forward loopback port 18082 to fami port 8080 via a persistent user service. The script discovers a single Inkling ID and uses swarm nodes replace to validate the catalog and require a direct READY response before atomically updating the existing fami alias. Other roles and orders are preserved. If the switch fails, the old route remains configured but Ornith may be offline.
-
-Rollback in order: bash fami-start.sh --ornith on fami-1, then bash fami-connect.sh --ornith on lamai270. This reopens the original Tailscale listener on 8082. Limit access to trusted clients. The compatibility link, if created, is left in place.
+For rollback run bash fami-start.sh --ornith on fami, followed by bash fami-connect.sh --ornith on lamai270. This disables PolyStrata and restores the original Tailscale listener. Restrict its port to trusted clients.
 
 ### service
 
