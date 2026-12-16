@@ -500,3 +500,20 @@ with tempfile.TemporaryDirectory() as home:
     with patch.object(s,'lock'):
         s.main(['missions','spec','101',change['key'],'change','test','a.py'])
         assert s.db.execute('select job from research_specs where token=?',(token,)).fetchone()[0] is None
+
+    with patch.object(s,'lock'),patch.object(s,'mission_contexts',return_value=('different',[json.dumps(evidence_data)])) as ctx:
+        reject(lambda:s.approve_spec(token))
+        ctx.return_value=(None,[json.dumps(evidence_data)])
+        s.main(['missions','approve-spec',token])
+        reject(lambda:s.approve_spec(token))
+    jobid=s.db.execute('select job from research_specs where token=?',(token,)).fetchone()[0]
+    assert s.db.execute('select state from jobs where id=?',(jobid,)).fetchone()[0]=='queued'
+    candidate=dict(id=jobid,base='base',tree='repo',context=json.dumps(evidence_data))
+    with patch.object(s,'git',side_effect=['commit','base','extra.py']),patch.object(s,'verify') as gate:
+        reject(lambda:s.approved_commit(candidate))
+        assert not gate.called
+    with patch.object(s,'git',side_effect=['commit','base','a.py','100644',evidence_data['files']['a.py'],'commit','']),patch.object(s,'snapshot',return_value=evidence_data['files']),patch.object(s,'verify') as gate:
+        assert s.approved_commit(candidate)=='commit'
+        gate.assert_called_once_with(candidate,0)
+    assert 'Claim reviews and proposed corrections' in '\n'.join(s.briefing_markdown(101))
+    assert 'verified excerpt' in s.resolved_item(one)['confidence']
