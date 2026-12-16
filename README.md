@@ -497,3 +497,5 @@ The Priorities tab shows the last 50 mission events in UTC. `swarm missions time
 `swarm missions usage ID` aggregates timed explorer and peer reviewer calls including retries. Times are cumulative backend milliseconds, not wall time. Enable `swarm timing on` before future local runs for measured output tokens. Missing usage remains null. Batch-level synthesis and conflict scans are separate.
 
 `swarm missions export ID > report.md` writes Markdown to stdout. Use `umask 077` first. Reports include private source excerpts. Keep them local. Generated text is rendered as indented code blocks.
+
+`swarm missions repeat ID on` opts a completed batch into daily snapshots of the same paths at current HEAD on `swarm run`. Requires regular runs or the existing automation timer. Review paths for future secrets first. Unfinished runs block repeats. `swarm missions repeats` lists root and latest IDs. Use `swarm missions repeat ROOT off` to stop future batches. `swarm missions changes NEW_ID` compares evidence and summary text against the previous batch. Text differences can reflect model variability.
