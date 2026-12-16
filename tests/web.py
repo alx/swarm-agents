@@ -161,3 +161,31 @@ for name in ['ornith','strata','']:
     else: raise AssertionError('Unverified generic model accepted')
 assert '18082:127.0.0.1:8083' in (root/'swarm.py').read_text()
 print('Inkling identity checks passed')
+
+# Exercise the launcher without a real GPU, model download or systemd.
+with tempfile.TemporaryDirectory() as h:
+    base=Path(h)
+    install=base/'PolyStrata/PolyStrata'
+    (install/'terminal').mkdir(parents=True)
+    (base/'systemctl').write_text("""#!/bin/bash
+case "$2" in
+show) echo "$HOME/PolyStrata/PolyStrata/terminal/run-inkling-ud-q2_k_xl.sh";;
+is-active) exit 3;;
+*) exit 1;;
+esac
+""")
+    (install/'setup.sh').write_text("""#!/bin/bash
+set -eu
+while [[ "$1" != --models-dir ]]; do shift; done
+test -d "$2"
+echo "$2" > "$HOME/selected-path"
+touch terminal/run-inkling-ud-q2_k_xl.sh
+chmod +x terminal/run-inkling-ud-q2_k_xl.sh
+""")
+    for exe in (base/'systemctl',install/'setup.sh'): exe.chmod(0o700)
+    env=dict(os.environ,HOME=h,PATH=h+':'+os.environ['PATH'])
+    env.pop('INKLING_MODELS_DIR',None)
+    for custom in (None,base/'model storage'):
+        if custom: env['INKLING_MODELS_DIR']=str(custom)
+        subprocess.run(['bash',str(root/'fami-start.sh'),'--prepare'],env=env,check=True)
+        assert (base/'selected-path').read_text().strip()==str(custom or base/'Documents/models')
