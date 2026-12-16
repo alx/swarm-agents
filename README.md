@@ -395,3 +395,9 @@ On idle swarm run invocations, test one rotating local role after the selected i
 `identity [create ROLE NAME "style" | use ROLE NAME | reset ROLE]`
 
 Named identities persist across CLI invocations and layer on top of existing specialist guidelines. One active personality per role. No identity gets tool access or extra permissions.
+
+### transcripts
+
+`transcripts [on|off|clear]`
+
+Opt in only for trusted projects. The dashboard polls completed text replies, including council critiques. No prompt or hidden reasoning fields are captured. Responses can contain private code. Up to 500 replies of 8,000 characters are stored locally. Turning off recording preserves history until clear.
