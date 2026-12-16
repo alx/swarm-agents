@@ -369,3 +369,11 @@ with tempfile.TemporaryDirectory() as home:
     with patch.object(s,'lock'),patch.object(s,'ask',return_value='[]'):
         s.detect_conflicts(101)
         assert s.conflicts_for(s.mission_rows(101))==[]
+
+    assert list(s.confidence(s.mission_rows(101)))[1]['score_of_4']==3
+    (s.D/'independent-review').touch()
+    with patch.object(s,'ranked',return_value=[dict(provider='alias',model='SAME')]),patch.object(s,'mark_active'):
+        try: s.ask('review','reviewer',exclude_author='source/same')
+        except s.NoBackend: pass
+        else: raise AssertionError('author allowed')
+    (s.D/'independent-review').unlink()
