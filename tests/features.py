@@ -326,3 +326,24 @@ with tempfile.TemporaryDirectory() as home:
 
     assert 'ranking' in s.executive_summary()
 
+
+    # A bad quote cannot pass validation. Retry IDs resolve only against pinned text.
+    evidence_data=dict(task='Inspect',files={'a.py':'first\n\n  real line\n'})
+    valid=dict(summary='report',uncertainties=[],experiments=['check'],evidence=['1.3'])
+    bad=json.dumps(dict(valid,evidence=[dict(path='a.py',quote='invented')]))
+    with patch.object(s,'ask',side_effect=[bad,json.dumps(valid)]) as calls:
+        report=json.loads(s.explore(json.dumps(evidence_data)))
+        assert report['evidence']==[dict(path='a.py',quote='  real line')]
+        assert '1.3' in calls.call_args.args[0]
+    _,source=s.numbered_research(evidence_data)
+    reject(lambda:s.validate_research(json.dumps(dict(valid,evidence=['1.2'])),evidence_data,source))
+    reject(lambda:s.validate_research(bad,evidence_data,source))
+    assert json.loads(s.validate_research('```json\n'+json.dumps(report)+'\n```',evidence_data))==report
+    with s.db:
+        for i,state in [(101,'report'),(102,'paused-exploring'),(103,'paused-exploring')]:
+            s.db.execute('insert into jobs(id,repo,state,context,result) values(?,?,?,?,?)',(i,'repo',state,json.dumps(evidence_data),'old'))
+            s.db.execute('insert into missions values(101,?)',(i,))
+    with patch.object(s,'lock'),patch.object(s,'explore',return_value=json.dumps(report)) as worker:
+        s.missions(['resume','101'])
+        assert worker.call_count==2
+        assert s.mission_rows(101)[0]['result']=='old'

@@ -467,3 +467,11 @@ The Priorities tab recommends actions from job states, node health, outstanding 
 From the updated swarm-agents checkout, run bash airbus-research.sh ~/toulouse-airbus-tracker. Supply the actual repository root if different. The launcher submits three independent questions from airbus-missions.json with fixed committed files, then runs this batch only. It never starts recurring jobs or invokes deployment scripts. Use swarm missions show ID for results and swarm synthesize ID for an optional fourth inference. To avoid duplicates, resume an existing batch with swarm missions run ID. For a paused job inspect swarm show JOB and correct the problem before swarm retry JOB.
 
 The three questions use the same local HEAD. They cover classification errors, missing indicators, and deployment or chart risks. This is snapshot research, without live ADS-B ingestion, user interviews or browser measurements. Only selected evidence is supplied. Inspect the explorer order before running on private data. No paid provider is added by this release.
+
+### Recover an interrupted research batch
+
+Run `swarm missions diagnose 4` for job states and validation reasons. This reads retained replies locally and never prints task text, excerpts or raw model output. A filtered, truncated or missing reply cannot establish the original failure. New attempts also record validation codes in job history.
+
+Run `swarm missions resume 4` to requeue only paused exploration jobs from that batch, then run eligible exploration work while preserving finished reports. Existing dependencies and resource checks still apply. The model may retry using numbered source lines when they fit the prompt budget. The worker copies each selected line from the pinned snapshot and verifies all quotes. A valid reference cannot establish whether the inference is correct.
+
+After all reports finish, use `swarm synthesize 4`. Avoid starting the launcher again for an existing batch.
