@@ -406,3 +406,10 @@ with tempfile.TemporaryDirectory() as home:
         with s.db: s.db.execute("update jobs set state='report',result=? where id>=?",(json.dumps(report),latest))
         assert list(s.mission_changes(latest))[0]['changed_files']==[]
         s.schedule_repeat(101,'off')
+
+    assert s.research_backlog(101)==[]
+    synthesis['actions'].extend([dict(action='check',sources=['102.0']),dict(action='review',sources=['103.0'])])
+    with s.db: s.db.execute('update syntheses set body=? where batch=101',(json.dumps(synthesis),))
+    assert [r['priority'] for r in s.research_backlog(101)]==[2,3]
+    with patch.object(s,'conflicts_for',return_value=[dict(left='102.0',right='101.0')]):
+        assert s.research_backlog(101)[0]['stage']=='investigate'

@@ -499,3 +499,5 @@ The Priorities tab shows the last 50 mission events in UTC. `swarm missions time
 `swarm missions export ID > report.md` writes Markdown to stdout. Use `umask 077` first. Reports include private source excerpts. Keep them local. Generated text is rendered as indented code blocks.
 
 `swarm missions repeat ID on` opts a completed batch into daily snapshots of the same paths at current HEAD on `swarm run`. Requires regular runs or the existing automation timer. Review paths for future secrets first. Unfinished runs block repeats. `swarm missions repeats` lists root and latest IDs. Use `swarm missions repeat ROOT off` to stop future batches. `swarm missions changes NEW_ID` compares evidence and summary text against the previous batch. Text differences can reflect model variability.
+
+`swarm manager backlog ID` ranks unqueued synthesis items by review readiness. Disputed or conflicting claims come first for investigation. Missing checks need review. The remaining items are planning candidates. Rank reflects evidence, not business impact. All items including factual observations require manual selection. No changes are queued by the manager backlog command.

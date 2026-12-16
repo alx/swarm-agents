@@ -3582,6 +3582,23 @@ def mission_changes(batch):
                    changed_files=sorted(p for p in set(a)|set(b) if a.get(p)!=b.get(p)),summary_diff=change)
 
 
+def research_backlog(batch):
+    ratings={item['job']:item for item in confidence(mission_rows(batch))}
+    result=[]
+    for item in proposals(batch):
+        if item['queued_job']: continue
+        scores=[ratings[i] for i in sorted({int(ref.split('.')[0]) for ref in item['sources']})]
+        if any(s['score_of_4']==0 for s in scores):
+            rank,stage=1,'investigate'
+        elif any(s['peer']!='supported' or s['conflict'] is None for s in scores):
+            rank,stage=2,'review evidence'
+        else:
+            rank,stage=3,'consider for planning'
+        result.append(dict(priority=rank,stage=stage,minimum_score=min(s['score_of_4'] for s in scores),
+                           missions=[s['job'] for s in scores],**item))
+    return sorted(result,key=lambda r:(r['priority'],-r['minimum_score']))
+
+
 def main(args):
     global active_job
     cmd,*a=args or ['help']
@@ -3636,6 +3653,7 @@ def main(args):
     if cmd=='missions' and len(a)==3 and a[0]=='repeat': return schedule_repeat(int(a[1]),a[2])
     if cmd=='missions' and a==['repeats']: return list_repeats()
     if cmd=='missions' and len(a)==2 and a[0]=='changes': return print(json.dumps(list(mission_changes(int(a[1]))),indent=2))
+    if cmd=='manager' and len(a)==2 and a[0]=='backlog': return print(json.dumps(research_backlog(int(a[1])),indent=2))
     if cmd=='missions': return missions(a)
     if cmd=='synthesize': return synthesize(a)
     if cmd=='architecture': return architecture(a)
@@ -3791,6 +3809,9 @@ def main(args):
     print('identity [create ROLE NAME "style" | use ROLE NAME | reset ROLE]')
     print('transcripts [on|off|clear]')
     print('brainstorm "question" | brainstorm show ID')
+    print('missions validation|check|conflicts|confidence|timeline|usage|export|proposals|changes ID')
+    print('missions expand JOB FILE ... | missions propose ID KEY FILE ...')
+    print('missions repeat ID on|off | missions repeats | manager backlog ID')
     print('missions start|daily REPO MANIFEST | missions run|resume|diagnose|show ID')
     print('synthesize BATCH [show]')
     print('architecture REPO')
