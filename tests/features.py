@@ -215,3 +215,10 @@ with tempfile.TemporaryDirectory() as home:
         s.run_tests(None,{'hugo.toml':'','layouts/index.html':'hello'})
         assert 'lamai-hugo:local' in docker.call_args.args[0]
         reject(lambda:s.web_qa({'../calc.test.js':'test()'},False))
+
+    ref={'repo':{'full_name':'alx/demo'},'sha':'a'*40}
+    checks={'total_count':1,'check_runs':[dict(name='build',conclusion='failure',status='completed')]}
+    with patch.object(s.sp,'run',side_effect=[subprocess.CompletedProcess([],0,json.dumps(v)) for v in
+          [dict(head=ref,base=ref,state='open'),checks]]):
+        assert s.pr_metadata('alx/demo','3')['failed']==['build']
+
