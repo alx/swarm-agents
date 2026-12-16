@@ -344,20 +344,21 @@ with tempfile.TemporaryDirectory() as home:
             s.db.execute('insert into jobs(id,repo,state,context,result) values(?,?,?,?,?)',(i,'repo',state,json.dumps(evidence_data),'old'))
             s.db.execute('insert into missions values(101,?)',(i,))
     with patch.object(s,'lock'),patch.object(s,'explore',return_value=json.dumps(report)) as worker:
+        s.record('explorer','response','A/original',job=102)
         s.missions(['resume','101'])
         assert worker.call_count==2
         assert s.mission_rows(101)[0]['result']=='old'
 
     assert '1.3' in calls.call_args_list[0].args[0]
 
-    s.record('explorer','response','A',job=102)
-    s.record('research-validation','quote-mismatch #12','A',job=102)
-    assert s.validation_counts(101)['A']['reasons']=={'quote-mismatch':1}
+    s.record('explorer','response','A/original',job=102)
+    s.record('research-validation','quote-mismatch #12','A/original',job=102)
+    assert s.validation_counts(101)['A/original']['reasons']=={'quote-mismatch':1}
 
     s.live_backend='B/model'
     with patch.object(s,'ask',return_value='{"verdict":"supported","reason":"ok","citations":["0"]}') as review:
         assert s.peer_check(s.mission_rows(101)[1])['verdict']=='supported'
-        assert review.call_args.kwargs['exclude_author']=='A'
+        assert review.call_args.kwargs['exclude_author']=='A/original'
         assert s.peer_check(s.mission_rows(101)[1])['backend']=='B/model'
         assert review.call_count==1
 
@@ -465,3 +466,9 @@ with tempfile.TemporaryDirectory() as home:
     assert s.claim_type('summary','May indicate activity')=='hypothesis'
     assert s.claim_type('experiment','Baseline')=='proposal'
     assert s.claim_type('summary','F-W returns POSSIBLE')=='fact'
+
+    disputed=dict(opinion,verdict='disputed')
+    with s.db: s.db.execute('update claim_reviews set body=? where token=?',(json.dumps(disputed),one['key']))
+    with patch.object(s,'ask',return_value=json.dumps(dict(text='Narrower claim',path='a.py',quote='real line'))):
+        change=s.revise_claim(s.mission_job(102),one,one)
+        assert s.revisions_for(one)==[change] and not s.claim_result(change)

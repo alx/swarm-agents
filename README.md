@@ -517,3 +517,5 @@ Expanded reviews size their source text after backend selection. Local calls res
 `swarm missions verify-claims ID` checks up to six claims per reviewer call, excluding the originating explorer model. It caches valid groups and resumes on rerun. Verdicts are model opinions. Supported and disputed claims require exact pinned quotations. Inspect results with `swarm missions claims ID`. Large input may require a smaller follow-up mission.
 
 Claim type is a deterministic language heuristic. Experiment entries and suggestion phrases are proposals. Uncertain statements are hypotheses. Only factual candidates are sent to the verifier. Inspect classifications before use.
+
+`swarm missions correct ID` asks the explorer to rewrite disputed claims individually. Each replacement must cite a pinned excerpt. The original remains intact. Replacements await separate review. Calls are cached and can resume.
