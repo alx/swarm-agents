@@ -367,3 +367,9 @@ QA selects Python unittest for top-level Python modules, node --test for files e
     RUN apt-get update && apt-get install -y --no-install-recommends hugo tar
     EOF
 
+
+### watchpr
+
+`watchpr REPO NUMBER [--propose FILE ...]`
+
+Poll the PR head once per invocation using GitHub check runs. For repeated inspection use watch -n 120 swarm watchpr REPO NUMBER. Supplying --propose with explicit committed files queues a plan once for a failing head with no pending checks. Requires a local checkout of the exact PR head. No automatic checkout, remote writes, raw CI logs or merges.
