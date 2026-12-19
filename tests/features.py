@@ -235,6 +235,34 @@ with tempfile.TemporaryDirectory() as home:
         assert s.db.execute('select state from jobs where id=?',(plans[0]['job'],)).fetchone()[0]=='queued'
 
 
+    # Several eligible reports for one repo must not block other repos.
+    real_manager_db=s.db
+    test_db=s.sqlite3.connect(':memory:')
+    test_db.row_factory=s.sqlite3.Row
+    target=Path(home)/'manager-fixture'
+    target.mkdir()
+    with test_db,patch.object(s,'db',test_db),patch.object(s,'D',target), \
+         patch.object(s,'git',return_value='abc'),patch.object(s,'manager_summary',return_value={}):
+        for table in ('jobs','audits','campaigns','events','followups'):
+            ddl=real_manager_db.execute("select sql from sqlite_master where name=?",(table,)).fetchone()[0]
+            test_db.execute(ddl)
+        for i,repo in ((1,'other-repo'),(2,'same-repo'),(3,'same-repo')):
+            test_db.execute("insert into jobs(id,repo,base,state,context,result) values(?,?,'abc','report',?,?)",
+                            (i,repo,json.dumps(dict(task='Review')),json.dumps(dict(experiments=['Add a fixture']))))
+            test_db.execute('insert into audits(id,last_job) values(?,?)',(i,i))
+            test_db.execute('insert into campaigns values(?,?,0)',(repo,i))
+            s.record('state','report',job=i)
+        with patch.object(s.time,'strftime',return_value='2030-01-01'):
+            s.manager_cycle()
+            assert [r[0] for r in test_db.execute('select source from followups order by source')]==[1,3]
+            assert test_db.execute('select count(*) from jobs').fetchone()[0]==5
+        with patch.object(s.time,'strftime',return_value='2030-01-02'):
+            s.manager_cycle()
+            assert [r[0] for r in test_db.execute('select source from followups order by source')]==[1,2,3]
+            assert test_db.execute('select count(*) from jobs').fetchone()[0]==6
+    test_db.close()
+
+
     events=[dict(type='message_update',assistantMessageEvent=dict(type='text_delta',delta='a')),
             dict(type='message_end',message=dict(role='assistant',usage=dict(output=3),content=[dict(type='text',text='abc')]))]
     with patch.object(s.time,'monotonic',return_value=1.5):
