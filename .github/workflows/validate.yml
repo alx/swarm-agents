@@ -35,3 +35,5 @@ jobs:
           "$RUNNER_TEMP/web/bin/python" tests/web.py
       - name: Run the offline outcome pilot checks
         run: python3 tests/outcome_pilot.py
+      - name: Run the offline overnight briefing checks
+        run: python3 tests/overnight.py
