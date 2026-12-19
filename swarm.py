@@ -2686,8 +2686,15 @@ def manager_cycle():
         except (ValueError,OSError,sp.SubprocessError,KeyError,IndexError,TypeError):
             continue
         with db:
-            job=db.execute("insert into jobs(repo,base,state,context) values(?,?,'queued',?)",
-                           (row['repo'],row['base'],content)).lastrowid
+            # Several reports for one repository can come from the same
+            # fetched batch. Recheck the gate as part of the write.
+            queued=db.execute("""insert into jobs(repo,base,state,context)
+                select ?,?,'queued',? where not exists(
+                    select 1 from followups where source=? or (repo=? and day=?))""",
+                (row['repo'],row['base'],content,row['id'],row['repo'],today))
+            if queued.rowcount!=1:
+                continue
+            job=queued.lastrowid
             db.execute('insert into followups values(?,?,?,?)',(row['id'],job,row['repo'],today))
         record('manager','queued',job=job)
     with tempfile.NamedTemporaryFile(mode='w',dir=D,delete=False) as out:
