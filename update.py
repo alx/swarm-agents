@@ -45,7 +45,7 @@ def github_json(url):
 
 
 WORKFLOW = '.github/workflows/validate.yml'
-WORKFLOW_SHA256 = '488f211ef0b5d9506c33fec3d9b0f46b468c13486fe62f16e888c5fdc1833622'
+WORKFLOW_SHA256 = 'a107f35fb980ae4027e2313ab5ccc75a796d02298653113c03defd838a2286fd'
 
 
 def validation(n, sha):
