@@ -3,7 +3,7 @@
 import contextlib
 import http.client
 import time
-import sys,os,sqlite3,subprocess as sp,fcntl,json,re,shutil,tempfile,socket
+import sys,os,sqlite3,subprocess as sp,fcntl,json,re,shutil,tempfile,socket,datetime,zoneinfo
 from pathlib import Path
 os.umask(0o077)
 D=Path.home()/'.local/share/lamai-swarm'
@@ -671,6 +671,19 @@ def briefing():
                              where state='report' and outcome='report'
                              and at>=datetime('now','-24 hours') order by jobs.id desc"""):
         print(row['id'],json.dumps(json.loads(row['result'])['summary'][:500]))
+    overnight=overnight_summary(db)
+    w=overnight['window_utc']
+    print('Overnight [%s .. %s) UTC (%s 20:00-08:00 local)'%(w['start'],w['end'],overnight['window_local']['tz']))
+    for key in ('accepted','rework','retrying','terminal_failures','validation_failures',
+                'scoped_approvals','unavailable_inputs'):
+        items=overnight[key]
+        jobs=','.join(str(i['job']) for i in items)
+        print(' %s: %d%s'%(key,len(items),(' jobs '+jobs) if items else ''))
+    print(' paused: %d jobs'%len(overnight['paused']))
+    cost=overnight['cost']
+    print(' cost (day-scoped verified inputs): reservations %d rows / %d cents; model estimates %.2f USD (%d unknown); reconciled charges unknown (no source)'
+          %(cost['reservations']['count'],cost['reservations']['cents'],
+            cost['model_estimates']['usd'],cost['model_estimates']['usd_unknown']))
 
 
 def run():
@@ -2644,6 +2657,78 @@ def watchpr(args):
 db.execute('create table if not exists followups(source integer primary key,job integer,repo text,day text,unique(repo,day))')
 
 
+ACCEPTED_VERDICTS=('accept','accept_with_suggestions')
+TS_LOCAL='%Y-%m-%d %H:%M:%S %Z'
+
+
+def overnight_window(now,tz_name='Europe/Paris'):
+    """The latest completed Paris 20:00-08:00 night as UTC [start, end).
+
+    Each endpoint converts with its own offset, so nights containing a clock
+    change keep the correct length. Read-only; never schedules anything.
+    """
+    tz=zoneinfo.ZoneInfo(tz_name)
+    local=now.astimezone(tz)
+    end_day=local.date() if local.hour>=8 else local.date()-datetime.timedelta(days=1)
+    start=datetime.datetime.combine(end_day-datetime.timedelta(days=1),datetime.time(20,0),tzinfo=tz)
+    end=datetime.datetime.combine(end_day,datetime.time(8,0),tzinfo=tz)
+    return start.astimezone(datetime.timezone.utc),end.astimezone(datetime.timezone.utc)
+
+
+def overnight_summary(con,now=None,tz_name='Europe/Paris'):
+    """Verified overnight job-event briefing for [start, end) UTC.
+
+    Reads only recorded queue events, jobs and spend rows. Health and cost
+    come from these verified inputs alone; reservations, model-reported
+    estimates and reconciled charges stay separate and unknown stays unknown.
+    """
+    now=now or datetime.datetime.now(datetime.timezone.utc)
+    start,end=overnight_window(now,tz_name)
+    start_s=start.strftime('%Y-%m-%d %H:%M:%S')
+    end_s=end.strftime('%Y-%m-%d %H:%M:%S')
+    seen={}
+    for e in con.execute("select id,at,job,role,backend,outcome from events where at>=? and at<? order by id",
+                         (start_s,end_s)):
+        seen[e['id']]=dict(e)  # dedupe by stable event id
+    events=sorted(seen.values(),key=lambda e:(e['at'],e['id']))
+    def pick(fn):
+        return [dict(job=e['job'],role=e['role'],outcome=e['outcome'],at=e['at'])
+                for e in events if fn(e)]
+    paused=[dict(id=r['id'],repo=Path(r['repo']).name,state=r['state']) for r in con.execute(
+        """select j.id,j.repo,j.state from jobs j where j.state like 'paused-%' and exists(
+             select 1 from events e where e.job=j.id and e.at>=? and e.at<?)""",(start_s,end_s))]
+    spend=dict(con.execute("""select count(*) n,coalesce(sum(cents),0) cents,
+        coalesce(sum(reported_usd),0) usd,coalesce(sum(reported_usd is null),0) usd_unknown,
+        coalesce(sum(tokens is null),0) tokens_unknown from spend where day>=? and day<=?""",
+        (start.strftime('%Y-%m-%d'),end.strftime('%Y-%m-%d'))).fetchone())
+    return dict(
+        window_utc=dict(start=start_s,end=end_s),
+        window_local=dict(start=start.astimezone(zoneinfo.ZoneInfo(tz_name)).strftime(TS_LOCAL),
+                          end=end.astimezone(zoneinfo.ZoneInfo(tz_name)).strftime(TS_LOCAL),
+                          tz=tz_name),
+        accepted=pick(lambda e:e['role']=='verdict' and e['outcome'] in ACCEPTED_VERDICTS),
+        rework=pick(lambda e:e['role']=='verdict' and e['outcome']=='revise'),
+        retrying=pick(lambda e:e['outcome'].startswith('retry-in-')),
+        terminal_failures=pick(lambda e:e['role']=='state' and e['outcome']=='cancelled'),
+        validation_failures=pick(lambda e:(e['role']=='qa' and e['outcome']!='pass') or
+            (e['role']=='research-validation' and e['outcome'] in ('rejected','quote-mismatch'))),
+        scoped_approvals=pick(lambda e:e['role']=='verdict' and e['outcome']=='human_review'),
+        unavailable_inputs=pick(lambda e:'unavailable' in e['outcome'] or
+            e['outcome'].startswith('snapshot-failed-') or
+            (e['role']=='conflict-scan' and e['outcome']=='invalid')),
+        paused=paused,
+        health=dict(events=len(events),jobs=len({e['job'] for e in events}),
+                    note='event-derived only; no live probe performed'),
+        cost=dict(
+            reservations=dict(count=spend['n'],cents=spend['cents'],
+                              note='day-scoped; cents column holds max(reservation, model-reported)'),
+            model_estimates=dict(usd=spend['usd'],usd_unknown=spend['usd_unknown'],
+                                 tokens_unknown=spend['tokens_unknown'],
+                                 note='model-reported; never treated as reconciled'),
+            reconciled_charges=dict(amount=None,unknown=True,
+                                    note='no reconciled charge source in the queue; unknown, not zero')))
+
+
 def manager_summary():
     with contextlib.closing(sqlite3.connect(D/'queue.sqlite')) as con:
         con.row_factory=sqlite3.Row
@@ -2662,7 +2747,8 @@ def manager_summary():
                 summaries.append(dict(job=job,summary=json.loads(body)['summary'][:500]))
         followups=[dict(r) for r in con.execute("select source,job from followups where day=date('now')")]
         return dict(enabled=(D/'manager-on').exists(),attention=rows,waiting=blocked,
-                    reports_24h=summaries,plans_today_utc=followups)
+                    reports_24h=summaries,plans_today_utc=followups,
+                    overnight=overnight_summary(con))
 
 
 def manager_cycle():
