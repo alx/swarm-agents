@@ -33,3 +33,5 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/web"
           "$RUNNER_TEMP/web/bin/pip" install 'Flask>=3.1,<4' 'waitress>=3.0.2,<4'
           "$RUNNER_TEMP/web/bin/python" tests/web.py
+      - name: Run the offline outcome pilot checks
+        run: python3 tests/outcome_pilot.py
