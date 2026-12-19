@@ -219,8 +219,8 @@ def cmd_summarize(args, ledger_path):
         if not 1 <= days <= 366:
             reject('--days must be between 1 and 366')
         today = dt.datetime.now(dt.timezone.utc).date()
-        end = today
-        start = today - dt.timedelta(days=days)
+        end = today.isoformat()
+        start = (today - dt.timedelta(days=days)).isoformat()
     data = load_ledger(ledger_path)
     attempts = [r for r in data['records']
                 if r['cohort'] == ATTEMPT_COHORT and start <= _day(r['recorded_at']) < end]
