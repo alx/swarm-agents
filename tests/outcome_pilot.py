@@ -2,7 +2,10 @@
 
 Fixtures only: a temporary ledger, no queue, no network, no real jobs.
 """
+import contextlib
+import datetime as dt
 import importlib.util
+import io
 import json
 import os
 import stat
@@ -10,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOL = ROOT / 'tools' / 'outcome_pilot.py'
@@ -119,5 +123,19 @@ with tempfile.TemporaryDirectory() as tmp:
     # --- 12. default ledger path lives outside the installed Swarm state dir
     assert 'swarm-outcome-pilot' in str(op.default_ledger())
     assert 'lamai-swarm' not in str(op.default_ledger())
+
+    # Rolling dates use the same half-open UTC window even with stored records.
+    class FrozenDateTime(dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, 20, 12, tzinfo=tz)
+
+    rolling = io.StringIO()
+    with patch.object(op.dt, 'datetime', FrozenDateTime), contextlib.redirect_stdout(rolling):
+        op.main(['summarize', '--days', '7', '--ledger', str(ledger)])
+    assert rolling.getvalue() == run(
+        'summarize', '--from', '2026-12-13', '--to', '2026-12-20').stdout
+    assert 'Agent-attempt cohort: 2 reviewed attempt(s)' in rolling.getvalue()
+    assert 'Delivery cohort: 5 event(s)' in rolling.getvalue()
 
 print('outcome pilot checks passed')
